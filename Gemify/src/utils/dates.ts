@@ -26,3 +26,15 @@ export function startOfWeek(date: Date): Date {
   monday.setHours(0, 0, 0, 0);
   return monday;
 }
+
+/** "December 14" — the year only earns its place outside `today`'s year. */
+export function formatDayLabel(dateKey: string, today: Date): string {
+  const date = new Date(`${dateKey}T12:00:00`);
+  return date.toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "long",
+    ...(date.getFullYear() === today.getFullYear()
+      ? {}
+      : { year: "numeric" }),
+  });
+}

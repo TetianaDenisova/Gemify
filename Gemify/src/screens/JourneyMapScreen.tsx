@@ -1,7 +1,7 @@
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
   Image,
@@ -11,20 +11,24 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
   type StyleProp,
   type TextStyle,
 } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   cancelAnimation,
   Easing,
   interpolate,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
   withRepeat,
   withSequence,
   withTiming,
+  type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
@@ -143,6 +147,12 @@ const PLUS_TOUCH_SIZE = 60;
 const GUIDED_HINT_WIDTH = 276;
 const SHIMMER_DURATION = 2200;
 const SHIMMER_PAUSE = 2500;
+/** Swiping between dreams on the map. */
+const SWIPE_ACTIVATION = 20;
+const SWIPE_COMMIT_RATIO = 0.25;
+const SWIPE_COMMIT_VELOCITY = 600;
+const SWIPE_EDGE_RESISTANCE = 0.25;
+const SWIPE_DURATION = 200;
 /** Bespoke night-sky gradient behind the milestone sheet (feature art). */
 const SHEET_GRADIENT = ["#0A1325", "#050A15", "#08101F"] as const;
 
@@ -167,6 +177,20 @@ const NEW_MILESTONE_VISUALS: Omit<JourneyMilestoneBoardConfig, "milestoneId"> = 
   x: 0.5,
   y: 0.7,
 };
+
+/** Eases a cancelled or failed dream swipe back into place. */
+function settleSwipe(offset: SharedValue<number>) {
+  offset.value = withTiming(0, { duration: SWIPE_DURATION });
+}
+
+/** Slides a freshly loaded dream's map in from `from` px. */
+function enterSwipe(offset: SharedValue<number>, from: number) {
+  offset.value = from;
+  offset.value = withTiming(0, {
+    duration: SWIPE_DURATION,
+    easing: Easing.out(Easing.cubic),
+  });
+}
 
 function clampNormalized(value: number) {
   return Math.min(Math.max(value, 0), 1);
@@ -1219,6 +1243,7 @@ function toJourneyData(milestone: Milestone): JourneyMilestoneData {
 
 export function GoalJourneyMapScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   // Goal-creation flow used to open the map in edit mode (?edit=1); it now
   // lands here right after the dream is created, with its id in the params.
   const { dreamId: dreamIdParam, edit } = useLocalSearchParams<{
@@ -1247,11 +1272,21 @@ export function GoalJourneyMapScreen() {
     Map<number, MilestoneQuestCounts>
   >(new Map());
 
+  /** Active dreams (not archived, not completed), in swipe order. */
+  const [swipeDreamIds, setSwipeDreamIds] = useState<number[]>([]);
+  const { width: screenWidth } = useWindowDimensions();
+  /** Horizontal offset of the map while swiping between dreams. */
+  const swipeX = useSharedValue(0);
+  /** Side the next loaded dream slides in from (1 = right, -1 = left). */
+  const pendingEnterSide = useRef<0 | 1 | -1>(0);
+
   const loadJourney = useCallback(async () => {
     try {
+      const activeDreams = await getDreams();
       const resolved = dreamIdParam
         ? await getDreamById(Number(dreamIdParam))
-        : ((await getDreams())[0] ?? null);
+        : (activeDreams[0] ?? null);
+      setSwipeDreamIds(activeDreams.map((entry) => entry.id));
       setDream(resolved);
       setDbMilestones(resolved ? await getMilestones(resolved.id) : []);
       setActiveMilestoneDbId(
@@ -1270,8 +1305,112 @@ export function GoalJourneyMapScreen() {
       );
     } catch (cause) {
       console.error("Failed to load the journey", cause);
+      // A swipe that slid the old map away must not leave the screen empty.
+      pendingEnterSide.current = 0;
+      settleSwipe(swipeX);
     }
-  }, [dreamIdParam]);
+  }, [dreamIdParam, swipeX]);
+
+  // The swiped-to dream has loaded: slide its map in from the far side.
+  const loadedDreamId = dream?.id;
+  useEffect(() => {
+    const side = pendingEnterSide.current;
+    if (side === 0 || loadedDreamId === undefined) return;
+    pendingEnterSide.current = 0;
+    enterSwipe(swipeX, side * screenWidth);
+  }, [loadedDreamId, screenWidth, swipeX]);
+
+  const switchDream = useCallback(
+    (targetId: number, enterSide: 1 | -1) => {
+      pendingEnterSide.current = enterSide;
+      setIsEditMode(false);
+      setIsGuidedAdd(false);
+      setFirstStepVisible(false);
+      setDreamCompleted(false);
+      // Clearing `edit` ends the goal-creation flow for the next dream.
+      router.setParams({ dreamId: String(targetId), edit: "" });
+    },
+    [router],
+  );
+
+  const swipeIndex = dream ? swipeDreamIds.indexOf(dream.id) : -1;
+  const previousDreamId =
+    swipeIndex > 0 ? swipeDreamIds[swipeIndex - 1] : null;
+  const nextDreamId =
+    swipeIndex >= 0 && swipeIndex < swipeDreamIds.length - 1
+      ? swipeDreamIds[swipeIndex + 1]
+      : null;
+  const showDreamDots =
+    swipeIndex >= 0 && swipeDreamIds.length > 1 && !isEditMode;
+  const canSwipeDreams = showDreamDots && modalState === null;
+
+  // Horizontal swipe between dreams. The map itself only scrolls vertically,
+  // so a mostly-horizontal drag is free for this; a vertical one fails it and
+  // stays with the ScrollView. Past either end the map rubber-bands back.
+  // The lint sees shared-value access in the worklet closures as a render-time
+  // ref read, but the value is only touched on the UI thread mid-gesture.
+  /* eslint-disable react-hooks/refs, react-hooks/immutability */
+  const swipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(canSwipeDreams)
+        .activeOffsetX([-SWIPE_ACTIVATION, SWIPE_ACTIVATION])
+        .failOffsetY([-SWIPE_ACTIVATION, SWIPE_ACTIVATION])
+        .onUpdate((event) => {
+          const blocked =
+            (event.translationX > 0 && previousDreamId === null) ||
+            (event.translationX < 0 && nextDreamId === null);
+          swipeX.value = blocked
+            ? event.translationX * SWIPE_EDGE_RESISTANCE
+            : event.translationX;
+        })
+        .onEnd((event) => {
+          const threshold = screenWidth * SWIPE_COMMIT_RATIO;
+          const toNext =
+            nextDreamId !== null &&
+            (event.translationX < -threshold ||
+              event.velocityX < -SWIPE_COMMIT_VELOCITY);
+          const toPrevious =
+            previousDreamId !== null &&
+            (event.translationX > threshold ||
+              event.velocityX > SWIPE_COMMIT_VELOCITY);
+          const targetId = toNext
+            ? nextDreamId
+            : toPrevious
+              ? previousDreamId
+              : null;
+          if (targetId === null) {
+            swipeX.value = withTiming(0, { duration: SWIPE_DURATION });
+            return;
+          }
+          swipeX.value = withTiming(
+            (toNext ? -1 : 1) * screenWidth,
+            { duration: SWIPE_DURATION, easing: Easing.in(Easing.cubic) },
+            (finished) => {
+              if (finished) runOnJS(switchDream)(targetId, toNext ? 1 : -1);
+            },
+          );
+        }),
+    [
+      canSwipeDreams,
+      nextDreamId,
+      previousDreamId,
+      screenWidth,
+      swipeX,
+      switchDream,
+    ],
+  );
+  /* eslint-enable react-hooks/refs, react-hooks/immutability */
+
+  const swipeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      Math.abs(swipeX.value),
+      [0, screenWidth],
+      [1, 0.3],
+      "clamp",
+    ),
+    transform: [{ translateX: swipeX.value }],
+  }));
 
   useFocusEffect(
     useCallback(() => {
@@ -1575,6 +1714,8 @@ export function GoalJourneyMapScreen() {
 
   return (
     <View style={styles.screen}>
+      <GestureDetector gesture={swipeGesture}>
+        <Animated.View style={[styles.swipePage, swipeStyle]}>
       <JourneyMapScroll
         enabled={modalState === null}
         minImageHeight={minimumMapHeight}
@@ -1708,8 +1849,26 @@ export function GoalJourneyMapScreen() {
           </>
         )}
       </JourneyMapScroll>
+        </Animated.View>
+      </GestureDetector>
+
+      {showDreamDots ? (
+        <View
+          accessibilityLabel={`Dream ${swipeIndex + 1} of ${swipeDreamIds.length}`}
+          style={[styles.pageDots, { bottom: insets.bottom + spacing.lg }]}
+        >
+          {swipeDreamIds.map((id) => (
+            <View
+              key={id}
+              style={[styles.pageDot, id === dream?.id && styles.pageDotActive]}
+            />
+          ))}
+        </View>
+      ) : null}
 
       <JourneyMapControls
+        // A different dream starts the controls fresh (daily intro, sheets).
+        key={dream?.id ?? "none"}
         dreamId={dream?.id}
         dreamName={dream?.title ?? ""}
         editMode={isEditMode}
@@ -1809,6 +1968,28 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  swipePage: {
+    flex: 1,
+  },
+  pageDots: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: spacing.xs,
+    pointerEvents: "none",
+  },
+  pageDot: {
+    width: spacing.sm,
+    height: spacing.sm,
+    borderRadius: radius.round,
+    backgroundColor: withOpacity(colors.textPrimary, 0.35),
+  },
+  pageDotActive: {
+    width: spacing.lg,
+    backgroundColor: colors.primary,
   },
   modalPanel: {
     backgroundColor: colors.transparent,

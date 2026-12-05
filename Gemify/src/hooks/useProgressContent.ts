@@ -36,7 +36,7 @@ import {
   type DreamForecast,
 } from "@/domain/forecast";
 import { useRefreshOnSync } from "@/hooks/useRefreshOnSync";
-import { addDays, startOfWeek, toDateKey } from "@/utils/dates";
+import { addDays, formatDayLabel, startOfWeek, toDateKey } from "@/utils/dates";
 
 const TIMELINE_ICONS: readonly TimelineIconKey[] = [
   "spark",
@@ -360,18 +360,6 @@ export function useProgressStatsContent() {
 }
 
 
-/** "December 14" — the year only earns its place outside the current one. */
-function formatDay(dateKey: string, today: Date): string {
-  const date = new Date(`${dateKey}T12:00:00`);
-  return date.toLocaleDateString("en-US", {
-    day: "numeric",
-    month: "long",
-    ...(date.getFullYear() === today.getFullYear()
-      ? {}
-      : { year: "numeric" }),
-  });
-}
-
 function etaLabel(daysLeft: number): string {
   return daysLeft < 60
     ? `In ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`
@@ -410,13 +398,13 @@ function forecastCopy(
         date:
           projection.date === null
             ? "you made it real."
-            : `on ${formatDay(projection.date, today)}`,
+            : `on ${formatDayLabel(projection.date, today)}`,
         eta: "Done",
       };
     case "projected":
       return {
         headline: "You’re on track to reach your goal",
-        date: `by ${formatDay(projection.date ?? "", today)}`,
+        date: `by ${formatDayLabel(projection.date ?? "", today)}`,
         eta: etaLabel(projection.daysLeft ?? 1),
       };
   }
