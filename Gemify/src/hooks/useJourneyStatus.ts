@@ -2,29 +2,19 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  getDreamActivity,
   getForecastProjection,
-  getHabitCompletions,
-  getHabitsByDream,
   getMilestones,
   getQuestsByDream,
   getSetting,
   saveForecastProjection,
   setSetting,
 } from "@/db";
+import { fogState } from "@/domain/fog";
 import { forecastCompletion } from "@/domain/forecast";
 import { journeyStatus, type JourneyStatus } from "@/domain/journeyStatus";
 import { useOncePerDay } from "@/hooks/useOncePerDay";
 import { useRefreshOnSync } from "@/hooks/useRefreshOnSync";
-import { addDays, toDateKey } from "@/utils/dates";
-
-/**
- * Calendar days without a quest or a habit after which the map is fogged
- * (the fog-of-war rule). The status banner stands aside while fog is up —
- * the fog has its own message.
- */
-const FOG_INACTIVE_DAYS = 3;
-/** How far back habit history is read to find the last active day. */
-const ACTIVITY_LOOKBACK_DAYS = 56;
 
 type Loaded = {
   dreamId: number;
@@ -54,41 +44,17 @@ async function loadStatus(
   activeMilestoneTitle: string | null,
 ): Promise<Loaded> {
   const today = new Date();
-  const todayKey = toDateKey(today);
-  const [quests, milestones, habits, anchor, lastSeenArrival] =
+  const [quests, milestones, activity, anchor, lastSeenArrival] =
     await Promise.all([
       getQuestsByDream(dreamId),
       getMilestones(dreamId),
-      getHabitsByDream(dreamId),
+      getDreamActivity(dreamId),
       getForecastProjection(dreamId),
       getSetting(arrivalKey(dreamId)),
     ]);
-
-  const habitDays = (
-    await Promise.all(
-      habits.map((habit) =>
-        getHabitCompletions(
-          habit.id,
-          toDateKey(addDays(today, -ACTIVITY_LOOKBACK_DAYS)),
-          todayKey,
-        ),
-      ),
-    )
-  )
-    .flat()
-    .filter((record) => record.status !== "missed")
-    .map((record) => record.date);
-  const questDays = quests
-    .filter((quest) => quest.isDone && quest.completedAt)
-    .map((quest) => (quest.completedAt ?? "").slice(0, 10));
-  const lastActive = [...habitDays, ...questDays].reduce(
-    (latest, day) => (day > latest ? day : latest),
-    "",
-  );
-  // A road never walked is a start, not a fog.
-  const fogged =
-    lastActive !== "" &&
-    lastActive <= toDateKey(addDays(today, -FOG_INACTIVE_DAYS));
+  // The status banner stands aside while the map is fogged (src/domain/fog.ts)
+  // — the fog has its own message.
+  const fogged = fogState({ ...activity, today }).level > 0;
 
   const forecast = forecastCompletion({
     quests,

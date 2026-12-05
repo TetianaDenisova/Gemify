@@ -41,12 +41,16 @@ import {
   type DreamPhotoTransform,
 } from "@/components/DreamPhotoFrame";
 import { CompletionCelebration } from "@/components/CompletionCelebration";
+import { FogQuestSheet } from "@/components/FogQuestSheet";
+import { JourneyFog } from "@/components/JourneyFog";
+import { JourneyFogCard } from "@/components/JourneyFogCard";
 import { JourneyMapControls } from "@/components/JourneyMapControls";
 import { JourneyMapScroll } from "@/components/JourneyMapScroll";
 import {
   JourneyMilestone,
   type JourneyMilestonePosition,
 } from "@/components/JourneyMilestone";
+import { AcceptQuestModal, TextPromptModal } from "@/components/QuestActions";
 import { journeyMilestoneBoardLayout } from "@/data/journeyMilestoneBoardLayout";
 import type {
   JourneyMilestoneBoardConfig,
@@ -65,12 +69,16 @@ import {
   getDreams,
   getMilestones,
   getQuestProgressByMilestone,
+  getQuests,
   insertMilestone,
   updateDream,
   updateMilestone,
+  updateQuest,
   type Dream,
   type Milestone,
+  type Quest,
 } from "@/db";
+import { useJourneyFog } from "@/hooks/useJourneyFog";
 import {
   AppButton,
   AppInput,
@@ -223,6 +231,23 @@ function getJourneyPathPosition(
     x,
     y,
   };
+}
+
+/**
+ * Share of the gap between the active milestone and the nearest completed
+ * one below it that the fog still reaches into.
+ */
+const FOG_CLEAR_SHARE = 0.75;
+
+/**
+ * Normalized map y where the fog has thinned to nothing: just above the
+ * nearest completed milestone under the active one, so the road already
+ * walked stays clear — else the bottom of the map.
+ */
+function getFogClearY(activeY: number, completedYs: readonly number[]) {
+  const below = completedYs.filter((y) => y > activeY);
+  if (below.length === 0) return 1;
+  return activeY + (Math.min(...below) - activeY) * FOG_CLEAR_SHARE;
 }
 
 function getMinimumMapHeight(
@@ -1517,6 +1542,97 @@ export function GoalJourneyMapScreen() {
     [isEditMode],
   );
 
+  // Fog of war: idle days thicken a fog over the road ahead of the active
+  // milestone; each completed quest or habit lifts it one level.
+  const { acknowledgeLift, fog } = useJourneyFog(dream?.id ?? null);
+  const fogMilestoneIndex = displayMilestones.findIndex(
+    (milestone) => milestone.id === nextMilestoneId && !milestone.completed,
+  );
+  const fogMilestone =
+    dbMilestones.find(
+      (milestone) => milestone.sequenceNumber + 1 === nextMilestoneId,
+    ) ?? null;
+  const showFog =
+    fog !== null &&
+    dream !== null &&
+    !dream.isArchived &&
+    !dream.isCompleted &&
+    !isEditMode &&
+    fogMilestoneIndex >= 0 &&
+    (fog.level > 0 || fog.liftedFrom !== null);
+  const fogClearY = useMemo(
+    () =>
+      fogMilestoneIndex < 0
+        ? 1
+        : getFogClearY(
+            positions[fogMilestoneIndex].y,
+            displayMilestones.flatMap((milestone, index) =>
+              milestone.completed ? [positions[index].y] : [],
+            ),
+          ),
+    [displayMilestones, fogMilestoneIndex, positions],
+  );
+  /** "dreamId:level" of the fog card hidden this visit, if any. */
+  const [fogCardHiddenFor, setFogCardHiddenFor] = useState<string | null>(
+    null,
+  );
+  const fogCardKey = fog ? `${fog.dreamId}:${fog.level}` : "";
+  const [fogSheetVisible, setFogSheetVisible] = useState(false);
+  const [fogQuests, setFogQuests] = useState<Quest[]>([]);
+  const [fogAcceptQuest, setFogAcceptQuest] = useState<Quest | null>(null);
+  const [fogNewQuestVisible, setFogNewQuestVisible] = useState(false);
+
+  // Each visit to the map shows the fog's message again.
+  useFocusEffect(
+    useCallback(() => {
+      setFogCardHiddenFor(null);
+    }, []),
+  );
+
+  const hideFogCard = useCallback(() => {
+    acknowledgeLift();
+    setFogCardHiddenFor(fogCardKey);
+  }, [acknowledgeLift, fogCardKey]);
+
+  const openFogQuests = async () => {
+    if (!fogMilestone) return;
+    try {
+      const quests = await getQuests(fogMilestone.id);
+      setFogQuests(quests.filter((quest) => !quest.isDone));
+      setFogSheetVisible(true);
+    } catch (cause) {
+      console.error("Failed to load the milestone's quests", cause);
+    }
+  };
+
+  const handleFogAccept = async (date: string, time: string | null) => {
+    const quest = fogAcceptQuest;
+    setFogAcceptQuest(null);
+    if (!quest) return;
+    try {
+      await updateQuest(quest.id, {
+        isPlanned: true,
+        scheduledDate: date,
+        scheduledTime: time,
+      });
+      await openFogQuests();
+    } catch (cause) {
+      console.error("Failed to accept the quest", cause);
+    }
+  };
+
+  const handleFogNewQuest = async (title: string) => {
+    setFogNewQuestVisible(false);
+    if (!fogMilestone) return;
+    try {
+      await createQuest(fogMilestone.id, title);
+      await loadJourney();
+      await openFogQuests();
+    } catch (cause) {
+      console.error("Failed to add the quest", cause);
+    }
+  };
+
   const handleSave = async (values: MilestoneFormValues) => {
     if (!modalState || !dream) {
       return;
@@ -1759,6 +1875,22 @@ export function GoalJourneyMapScreen() {
               />
             ))}
 
+            {showFog && fog ? (
+              <JourneyFog
+                clearY={fogClearY * imageHeight}
+                focus={{
+                  x: positions[fogMilestoneIndex].x * imageWidth,
+                  y: positions[fogMilestoneIndex].y * imageHeight,
+                }}
+                imageWidth={imageWidth}
+                key={fog.dreamId}
+                level={fog.level}
+                liftedFrom={fog.liftedFrom}
+                visibleImageLeft={visibleImageLeft}
+                visibleImageRight={visibleImageRight}
+              />
+            ) : null}
+
             {insertSlots.map((slot) => {
               const slotPosition = getInsertSlotPosition(slot);
 
@@ -1866,6 +1998,18 @@ export function GoalJourneyMapScreen() {
         </View>
       ) : null}
 
+      {showFog && fog && fogCardHiddenFor !== fogCardKey ? (
+        <JourneyFogCard
+          idleDays={fog.idleDays}
+          key={fogCardKey}
+          level={fog.level}
+          liftedFrom={fog.liftedFrom}
+          onChooseQuest={openFogQuests}
+          onDismiss={hideFogCard}
+          onOpenHabits={() => router.navigate("/habits")}
+        />
+      ) : null}
+
       <JourneyMapControls
         // A different dream starts the controls fresh (daily intro, sheets).
         key={dream?.id ?? "none"}
@@ -1957,6 +2101,37 @@ export function GoalJourneyMapScreen() {
         onClose={() => setFirstStepVisible(false)}
         onSave={handleSaveFirstSteps}
         visible={firstStepVisible}
+      />
+
+      <FogQuestSheet
+        milestoneTitle={fogMilestone?.title ?? ""}
+        onAccept={(quest) => {
+          setFogSheetVisible(false);
+          setFogAcceptQuest(quest);
+        }}
+        onClose={() => setFogSheetVisible(false)}
+        onCreate={() => {
+          setFogSheetVisible(false);
+          setFogNewQuestVisible(true);
+        }}
+        quests={fogQuests}
+        visible={fogSheetVisible}
+      />
+
+      {fogAcceptQuest ? (
+        <AcceptQuestModal
+          key={fogAcceptQuest.id}
+          onAccept={handleFogAccept}
+          onClose={() => setFogAcceptQuest(null)}
+        />
+      ) : null}
+
+      <TextPromptModal
+        onClose={() => setFogNewQuestVisible(false)}
+        onSubmit={handleFogNewQuest}
+        placeholder="Quest title..."
+        title="Add a quest"
+        visible={fogNewQuestVisible}
       />
     </View>
   );

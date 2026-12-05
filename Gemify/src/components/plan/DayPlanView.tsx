@@ -493,6 +493,18 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
             </AppText>
           </Card>
         )}
+
+        {/* The empty state carries its own button; a filled block gets one below. */}
+        {activeBlock && blockActions.length > 0 && !isPastDay ? (
+          <AppButton
+            icon={<PlusIcon color={colors.primary} size={iconSizes.md} />}
+            iconPosition="before"
+            label="Add quest"
+            onPress={openQuestPicker}
+            style={[styles.addMoreButton, phone && styles.buttonPhone]}
+            variant="secondary"
+          />
+        ) : null}
       </ScreenScaffold>
 
       <OverdueQuestsModal
@@ -675,6 +687,11 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
 }
 
 const styles = StyleSheet.create({
+  addMoreButton: {
+    alignSelf: "center",
+    marginTop: spacing.md,
+    minWidth: 220,
+  },
   badDayActions: {
     flexDirection: "row",
     gap: spacing.md,
