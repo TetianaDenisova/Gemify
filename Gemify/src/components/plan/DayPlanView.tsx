@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -20,7 +20,10 @@ import { habitVisualsFor } from "@/data/habitVisuals";
 import {
   deleteQuest,
   getDreams,
+  getHabitDetails,
   getSchedulableQuests,
+  setHabitCompletion,
+  setHabitDetailCheck,
   setQuestDone,
   updateQuest,
   type QuestWithBreadcrumb,
@@ -31,12 +34,16 @@ import { OverdueQuestsModal } from "@/components/OverdueQuestsModal";
 import { currentBlockKey, useDayQuestBlocks } from "@/hooks/useDayQuestBlocks";
 import { useOverduePrompt } from "@/hooks/useOverduePrompt";
 import {
+  ActionMenuSheet,
   AppButton,
+  AppModal,
   ConfirmDialog,
   AppText,
   CalendarIcon,
   Card,
+  PencilIcon,
   PlusIcon,
+  SparkIcon,
   TabScreenHeader,
   ScreenScaffold,
 } from "@/shared/components";
@@ -62,6 +69,17 @@ const FOOTER_CLEARANCE_PHONE = 96;
 /** The quest a day-plan row points at, for the action sheet and its modals. */
 type DayQuestRef = { done: boolean; questId: number; title: string };
 
+/**
+ * The habit a day-plan row points at. `easyVersion` is its "easy version for
+ * a bad day" text, null when the user left that field empty.
+ */
+type DayHabitRef = {
+  done: boolean;
+  easyVersion: string | null;
+  habitId: number;
+  title: string;
+};
+
 type DayPlanViewProps = {
   date: string;
   onSelectDate: (date: string) => void;
@@ -69,6 +87,7 @@ type DayPlanViewProps = {
 };
 
 export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewProps) {
+  const router = useRouter();
   const bottomInset = useBottomInset();
   const { compact, height, phone } = useLayoutSize();
   const tabBarHeight = tabBarHeightFor(phone);
@@ -88,13 +107,19 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
   const [scheduleQuest, setScheduleQuest] = useState<DayQuestRef | null>(null);
   const [editQuest, setEditQuest] = useState<DayQuestRef | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DayQuestRef | null>(null);
+  const [menuHabit, setMenuHabit] = useState<DayHabitRef | null>(null);
+  const [badDayHabit, setBadDayHabit] = useState<DayHabitRef | null>(null);
   const [dreamTitles, setDreamTitles] = useState<Map<number, string>>(
     () => new Map(),
   );
 
   const dateKey = toDateKey(selectedDate);
   const { blocks, refresh, toggleQuest } = useDayQuestBlocks(dateKey);
-  const { habits: dayHabits, setDone: setHabitDone } = useDayHabits(dateKey);
+  const {
+    habits: dayHabits,
+    refresh: refreshHabits,
+    setDone: setHabitDone,
+  } = useDayHabits(dateKey);
 
   const loadDreamTitles = useCallback(async () => {
     try {
@@ -212,6 +237,43 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
       await refresh();
     } catch (cause) {
       console.error("Failed to add the quest", cause);
+    }
+  };
+
+  // The menu offers "Do version for bad day" only when that field is filled,
+  // so its text is read before the sheet opens.
+  const openHabitMenu = async (view: (typeof dayHabits)[number]) => {
+    let easyVersion: string | null = null;
+    try {
+      const details = await getHabitDetails(view.habit.id);
+      easyVersion =
+        details.find((entry) => entry.section === "easy_version")?.content.trim() ||
+        null;
+    } catch (cause) {
+      console.error("Failed to load the habit details", cause);
+    }
+    setMenuHabit({
+      done: view.done,
+      easyVersion,
+      habitId: view.habit.id,
+      title: view.habit.title,
+    });
+  };
+
+  // Same rule as the Habits tab: ticking the bad-day version marks the day
+  // "partial" (keeps the streak) unless the habit is already fully done.
+  const handleBadDayDone = async () => {
+    if (!badDayHabit) return;
+    const target = badDayHabit;
+    setBadDayHabit(null);
+    try {
+      await setHabitDetailCheck(target.habitId, "easy_version", dateKey, true);
+      if (!target.done) {
+        await setHabitCompletion(target.habitId, dateKey, "partial");
+      }
+      await refreshHabits();
+    } catch (cause) {
+      console.error("Failed to save the bad-day version", cause);
     }
   };
 
@@ -398,7 +460,6 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
               </View>
             }
             onPressAction={(index) => {
-              // Habit rows have no quest menu (reschedule, unschedule, delete).
               const action = activeBlock.actions[index];
               if (action) {
                 setMenuQuest({
@@ -406,7 +467,11 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
                   questId: action.questId,
                   title: action.title,
                 });
+                return;
               }
+              // Rows past the quests are habits — they get the habit menu.
+              const habit = blockHabits[index - questCount];
+              if (habit) void openHabitMenu(habit);
             }}
             onToggleAction={(index) => {
               const action = activeBlock.actions[index];
@@ -497,6 +562,73 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
         scheduleLabel="Choose another date"
       />
 
+      <ActionMenuSheet
+        eyebrow="Habit options"
+        onClose={() => setMenuHabit(null)}
+        title={menuHabit?.title}
+        visible={menuHabit !== null}
+        options={[
+          {
+            id: "edit",
+            icon: PencilIcon,
+            label: "Edit",
+            onPress: () => {
+              if (menuHabit) {
+                router.push({
+                  pathname: "/create-habit",
+                  params: { habitId: String(menuHabit.habitId) },
+                });
+              }
+              setMenuHabit(null);
+            },
+          },
+          menuHabit?.easyVersion != null && {
+            id: "bad-day",
+            icon: SparkIcon,
+            label: "Do version for bad day",
+            onPress: () => {
+              setBadDayHabit(menuHabit);
+              setMenuHabit(null);
+            },
+          },
+        ]}
+      />
+
+      <AppModal
+        onClose={() => setBadDayHabit(null)}
+        visible={badDayHabit !== null}
+      >
+        <AppText align="center" color={colors.primary} variant="captionStrong">
+          BAD DAY VERSION
+        </AppText>
+        <AppText align="center" style={styles.badDayTitle} variant="titleSm">
+          {badDayHabit?.title}
+        </AppText>
+        <AppText
+          align="center"
+          color={colors.textSecondary}
+          style={styles.badDayText}
+          variant="body"
+        >
+          {badDayHabit?.easyVersion}
+        </AppText>
+        <View style={styles.badDayActions}>
+          <AppButton
+            density="compact"
+            label="Close"
+            onPress={() => setBadDayHabit(null)}
+            style={styles.badDayButton}
+            variant="secondary"
+          />
+          <AppButton
+            density="compact"
+            label="I did it"
+            onPress={handleBadDayDone}
+            style={styles.badDayButton}
+          />
+        </View>
+      </AppModal>
+
       {scheduleQuest ? (
         <AcceptQuestModal
           ctaLabel="RESCHEDULE QUEST"
@@ -543,6 +675,21 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
 }
 
 const styles = StyleSheet.create({
+  badDayActions: {
+    flexDirection: "row",
+    gap: spacing.md,
+    marginTop: spacing.lg,
+  },
+  /** The pair splits the row, like the other two-button modals. */
+  badDayButton: {
+    flex: 1,
+  },
+  badDayText: {
+    marginTop: spacing.md,
+  },
+  badDayTitle: {
+    marginTop: spacing.xs,
+  },
   blockSection: {
     marginTop: spacing.lg,
   },

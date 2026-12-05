@@ -56,6 +56,7 @@ import {
   createQuest,
   deleteDream,
   deleteMilestone,
+  getActiveMilestoneId,
   getDreamById,
   getDreams,
   getMilestones,
@@ -1229,6 +1230,10 @@ export function GoalJourneyMapScreen() {
   const [dreamCompleted, setDreamCompleted] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
   const [dbMilestones, setDbMilestones] = useState<Milestone[]>([]);
+  /** DB id of the dream's active milestone (the one Home shows). */
+  const [activeMilestoneDbId, setActiveMilestoneDbId] = useState<
+    number | null
+  >(null);
   const [isEditMode, setIsEditMode] = useState(openedInEditFlow);
   // Guided reverse planning: the journey is built backwards from the dream —
   // one plus at a time, growing down from the castle. Ends with edit mode.
@@ -1249,6 +1254,9 @@ export function GoalJourneyMapScreen() {
         : ((await getDreams())[0] ?? null);
       setDream(resolved);
       setDbMilestones(resolved ? await getMilestones(resolved.id) : []);
+      setActiveMilestoneDbId(
+        resolved ? await getActiveMilestoneId(resolved.id) : null,
+      );
       const progress = resolved
         ? await getQuestProgressByMilestone(resolved.id)
         : [];
@@ -1291,9 +1299,14 @@ export function GoalJourneyMapScreen() {
     () => dbMilestones.map(toJourneyData),
     [dbMilestones],
   );
-  const nextMilestoneId = milestones.find(
-    (milestone) => !milestone.completed,
-  )?.id;
+  // The chosen active milestone, else the first unfinished one (the same
+  // fallback the repository applies).
+  const activeMilestone = dbMilestones.find(
+    (milestone) => milestone.id === activeMilestoneDbId,
+  );
+  const nextMilestoneId = activeMilestone
+    ? activeMilestone.sequenceNumber + 1
+    : milestones.find((milestone) => !milestone.completed)?.id;
   // On a phone, completed steps settle at the bottom of the path and the open
   // ones climb toward the castle. Only the drawing order changes — ids, badge
   // numbers and "STEP n OF m" keep the real sequence. Edit mode keeps pure
@@ -1578,7 +1591,15 @@ export function GoalJourneyMapScreen() {
             {displayMilestones.map((milestone, index) => (
               <JourneyMilestone
                 animateLight={milestone.id === nextMilestoneId}
-                emphasis={milestone.completed ? "completed" : "open"}
+                emphasis={
+                  milestone.completed
+                    ? "completed"
+                    : isEditMode
+                      ? "open"
+                      : milestone.id === nextMilestoneId
+                        ? "active"
+                        : "upcoming"
+                }
                 imageHeight={imageHeight}
                 imageWidth={imageWidth}
                 key={milestone.id}
@@ -1587,6 +1608,11 @@ export function GoalJourneyMapScreen() {
                 milestone={milestone}
                 onPress={handleMilestonePress}
                 position={positions[index]}
+                questProgress={
+                  milestone.id === nextMilestoneId
+                    ? questCounts.get(dbIdByDisplayId.get(milestone.id) ?? -1)
+                    : undefined
+                }
                 visibleImageLeft={visibleImageLeft}
                 visibleImageRight={visibleImageRight}
               />
@@ -1699,6 +1725,7 @@ export function GoalJourneyMapScreen() {
         photoUri={dream?.photoUri ?? null}
         onCompleteDream={handleCompleteDream}
         onArchiveDream={handleArchiveDream}
+        onActiveMilestoneChange={loadJourney}
         onDeleteDream={handleDeleteDream}
         onEnterEditMode={() => {
           setIsEditMode(true);

@@ -542,6 +542,8 @@ export type JourneyMapControlsProps = {
   /** Marks the dream finished; the screen celebrates and offers a memory. */
   onCompleteDream: () => void;
   onArchiveDream: () => void;
+  /** A new active milestone was saved; the map re-reads it to mark it. */
+  onActiveMilestoneChange?: () => void;
   onDeleteDream: () => void;
   onEnterEditMode: () => void;
   onExitEditMode: () => void;
@@ -566,6 +568,7 @@ export function JourneyMapControls({
   editMode,
   onCompleteDream,
   onArchiveDream,
+  onActiveMilestoneChange,
   onDeleteDream,
   onEnterEditMode,
   onExitEditMode,
@@ -698,7 +701,11 @@ export function JourneyMapControls({
       />
 
       {milestonePickerVisible && dreamId !== undefined ? (
-        <ActiveMilestonePicker dreamId={dreamId} onClose={() => setMilestonePickerVisible(false)} />
+        <ActiveMilestonePicker
+          dreamId={dreamId}
+          onClose={() => setMilestonePickerVisible(false)}
+          onSaved={onActiveMilestoneChange}
+        />
       ) : null}
 
       <DreamEditModal

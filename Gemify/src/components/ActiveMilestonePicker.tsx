@@ -7,9 +7,10 @@ import { colors } from "@/theme/colors";
 import { pressed, radius, spacing } from "@/theme/theme";
 
 /** Mounted only while open so every visit reads the current path and choice. */
-export function ActiveMilestonePicker({ dreamId, onClose }: {
+export function ActiveMilestonePicker({ dreamId, onClose, onSaved }: {
   dreamId: number;
   onClose: () => void;
+  onSaved?: () => void;
 }) {
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
@@ -38,6 +39,7 @@ export function ActiveMilestonePicker({ dreamId, onClose }: {
     setError(null);
     try {
       await setActiveMilestone(dreamId, selected);
+      onSaved?.();
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save the active milestone.");

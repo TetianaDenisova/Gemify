@@ -11,8 +11,18 @@ import {
   textGlow,
 } from "@/theme/theme";
 
+/**
+ * active: the step the user is on · upcoming: open steps other than it ·
+ * open: no step is singled out (edit mode) · completed: done.
+ */
+export type JourneyMilestoneEmphasis =
+  | "active"
+  | "completed"
+  | "open"
+  | "upcoming";
+
 export type JourneyMilestoneLabelProps = {
-  emphasis?: "completed" | "open";
+  emphasis?: JourneyMilestoneEmphasis;
   number: number;
   /** Phone tier: full wrapping title on a dark backing, no empty subtitle. */
   phone?: boolean;

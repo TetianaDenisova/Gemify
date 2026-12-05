@@ -3,7 +3,15 @@ import { memo, useMemo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
-import { JourneyMilestoneLabel } from "@/components/JourneyMilestoneLabel";
+import {
+  ActiveMilestoneCard,
+  ActiveMilestoneGlow,
+  ActiveMilestoneKey,
+} from "@/components/ActiveMilestoneMarker";
+import {
+  JourneyMilestoneLabel,
+  type JourneyMilestoneEmphasis,
+} from "@/components/JourneyMilestoneLabel";
 import type { JourneyMilestoneData } from "@/data/journeyMilestones";
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 
@@ -11,7 +19,7 @@ export type JourneyMilestoneLabelSide = "left" | "right";
 
 export type JourneyMilestoneProps = {
   animateLight?: boolean;
-  emphasis?: "completed" | "open";
+  emphasis?: JourneyMilestoneEmphasis;
   imageHeight: number;
   imageWidth: number;
   /** Which side of the ring the label sits on; defaults to alternating by id. */
@@ -19,6 +27,8 @@ export type JourneyMilestoneProps = {
   milestone: JourneyMilestoneData;
   onPress: (milestone: JourneyMilestoneData) => void;
   position?: JourneyMilestonePosition;
+  /** Quest counts, shown on the active milestone's card. */
+  questProgress?: { completed: number; total: number } | null;
   visibleImageLeft?: number;
   visibleImageRight?: number;
 };
@@ -53,6 +63,10 @@ const CIRCLE_INACTIVE_SOURCE = require("../../assets/journey/circle-inactive.png
 const CIRCLE_PULSE_SOURCE = require("../../assets/journey/milestone_pulse.webp");
 const LABEL_WIDTH = 148;
 const LABEL_RING_OVERLAP = 18;
+/** The active step's ring is drawn larger so it reads first on the path. */
+const ACTIVE_RING_SCALE = 1.5;
+/** Steps other than the active one recede so it stands out. */
+const UPCOMING_OPACITY = 0.55;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
@@ -64,10 +78,11 @@ function getJourneyMilestoneLayout(
   milestone: JourneyMilestoneData,
   phone: boolean,
   position: JourneyMilestonePosition = milestone,
+  scale = 1,
 ): JourneyMilestoneLayout {
   const responsiveScale = clamp(imageWidth / BASE_PHONE_WIDTH, 0.72, 1.22);
   const responsiveRingWidth = clamp(imageWidth * 0.32, 96, 136);
-  const ringWidth = phone
+  const baseRingWidth = phone
     ? clamp(
         imageWidth * PHONE_RING_WIDTH_RATIO,
         PHONE_RING_MIN_WIDTH,
@@ -78,6 +93,7 @@ function getJourneyMilestoneLayout(
         96,
         136,
       );
+  const ringWidth = baseRingWidth * scale;
   const ringHeight = ringWidth / CIRCLE_ASPECT_RATIO;
   const groupWidth = ringWidth;
   const groupHeight = ringHeight;
@@ -122,12 +138,14 @@ export const JourneyMilestone = memo(function JourneyMilestone({
   milestone,
   onPress,
   position,
+  questProgress,
   visibleImageLeft = 0,
   visibleImageRight = imageWidth,
 }: JourneyMilestoneProps) {
   const { phone } = useLayoutSize();
   const reducedMotion = useReducedMotion();
-  const showPulse = animateLight && emphasis === "open" && !reducedMotion;
+  const active = emphasis === "active";
+  const showPulse = animateLight && emphasis !== "completed" && !reducedMotion;
 
   const {
     groupHeight,
@@ -144,8 +162,9 @@ export const JourneyMilestone = memo(function JourneyMilestone({
         milestone,
         phone,
         position,
+        active ? ACTIVE_RING_SCALE : 1,
       ),
-    [imageHeight, imageWidth, milestone, phone, position],
+    [active, imageHeight, imageWidth, milestone, phone, position],
   );
 
   const labelSide =
@@ -181,23 +200,29 @@ export const JourneyMilestone = memo(function JourneyMilestone({
           top,
           width: groupWidth,
           height: groupHeight,
-          zIndex: 20 - milestone.id,
+          // The active step draws over its neighbours' labels and rings.
+          zIndex: active ? 40 : 20 - milestone.id,
+          opacity: emphasis === "upcoming" ? UPCOMING_OPACITY : 1,
         },
       ]}
     >
-      <JourneyMilestoneLabel
-        emphasis={emphasis}
-        number={milestone.id}
-        phone={phone}
-        side={labelSide}
-        style={[
-          phone ? styles.labelPhone : styles.label,
-          labelPosition,
-          { width: labelWidth },
-        ]}
-        subtitle={milestone.subtitle}
-        title={milestone.title}
-      />
+      {active ? (
+        <ActiveMilestoneGlow ringHeight={ringHeight} ringWidth={ringWidth} />
+      ) : (
+        <JourneyMilestoneLabel
+          emphasis={emphasis}
+          number={milestone.id}
+          phone={phone}
+          side={labelSide}
+          style={[
+            phone ? styles.labelPhone : styles.label,
+            labelPosition,
+            { width: labelWidth },
+          ]}
+          subtitle={milestone.subtitle}
+          title={milestone.title}
+        />
+      )}
 
       <Pressable
         accessibilityHint="Open milestone details"
@@ -230,6 +255,22 @@ export const JourneyMilestone = memo(function JourneyMilestone({
           useAppleWebpCodec={false}
         />
       </Pressable>
+
+      {active ? (
+        <>
+          <ActiveMilestoneKey ringHeight={ringHeight} ringWidth={ringWidth} />
+          <ActiveMilestoneCard
+            groupLeft={left}
+            groupWidth={groupWidth}
+            onPress={() => onPress(milestone)}
+            questProgress={questProgress}
+            ringHeight={ringHeight}
+            title={milestone.title}
+            visibleLeft={phone ? visibleImageLeft : 0}
+            visibleRight={phone ? visibleImageRight : imageWidth}
+          />
+        </>
+      ) : null}
     </View>
   );
 });
