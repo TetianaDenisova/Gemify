@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, {
   cancelAnimation,
@@ -263,26 +263,49 @@ export function ActiveMilestoneKey({ ringHeight, ringWidth }: RingSize) {
 export type ActiveMilestoneCardProps = {
   /** The milestone group's left edge on the map, to keep the card on screen. */
   groupLeft: number;
+  /** The milestone group's top edge on the map, to keep the card on the map. */
+  groupTop: number;
   groupWidth: number;
+  /** The map's height: a card that would run past it goes above the key. */
+  mapHeight: number;
   onPress: () => void;
   questProgress?: { completed: number; total: number } | null;
   ringHeight: number;
+  ringWidth: number;
   title: string;
   visibleLeft: number;
   visibleRight: number;
 };
 
-/** Title and quest progress on a dark gold-rimmed card under the stone. */
+/**
+ * Title and quest progress on a dark gold-rimmed card under the stone — or
+ * above the key when the stone sits too close to the map's bottom edge.
+ */
 export function ActiveMilestoneCard({
   groupLeft,
+  groupTop,
   groupWidth,
+  mapHeight,
   onPress,
   questProgress,
   ringHeight,
+  ringWidth,
   title,
   visibleLeft,
   visibleRight,
 }: ActiveMilestoneCardProps) {
+  const [cardHeight, setCardHeight] = useState(0);
+  const belowTop = ringHeight + CARD_GAP;
+  const fitsBelow =
+    groupTop + belowTop + cardHeight <= mapHeight - CARD_EDGE_PADDING;
+  const keyHeight = ringWidth * KEY_WIDTH_RATIO * KEY_ASPECT;
+  const keyTop = ringHeight * KEY_BOTTOM_RATIO - keyHeight - KEY_BOB_DISTANCE;
+  const cardTop = fitsBelow
+    ? belowTop
+    : Math.max(
+        keyTop - CARD_GAP - cardHeight,
+        CARD_EDGE_PADDING - groupTop,
+      );
   const centeredLeft = groupLeft + (groupWidth - CARD_WIDTH) / 2;
   const maxLeft = Math.max(
     visibleLeft + CARD_EDGE_PADDING,
@@ -297,10 +320,11 @@ export function ActiveMilestoneCard({
     <Pressable
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
+      onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}
       onPress={onPress}
       style={({ pressed }) => [
         styles.card,
-        { left: cardLeft, top: ringHeight + CARD_GAP },
+        { left: cardLeft, top: cardTop },
         pressed && styles.cardPressed,
       ]}
     >

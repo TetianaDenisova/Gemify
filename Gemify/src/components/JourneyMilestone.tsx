@@ -261,10 +261,13 @@ export const JourneyMilestone = memo(function JourneyMilestone({
           <ActiveMilestoneKey ringHeight={ringHeight} ringWidth={ringWidth} />
           <ActiveMilestoneCard
             groupLeft={left}
+            groupTop={top}
             groupWidth={groupWidth}
+            mapHeight={imageHeight}
             onPress={() => onPress(milestone)}
             questProgress={questProgress}
             ringHeight={ringHeight}
+            ringWidth={ringWidth}
             title={milestone.title}
             visibleLeft={phone ? visibleImageLeft : 0}
             visibleRight={phone ? visibleImageRight : imageWidth}
