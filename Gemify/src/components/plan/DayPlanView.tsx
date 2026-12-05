@@ -1,11 +1,8 @@
-import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { DatePickerModal, formatDayTitle, isSameDay } from "@/components/DatePickerModal";
-import { TodayProgressCard } from "@/components/home";
+import { DatePickerModal, isSameDay } from "@/components/DatePickerModal";
 import {
   AcceptQuestModal,
   QuestActionSheet,
@@ -13,10 +10,8 @@ import {
   TextPromptModal,
 } from "@/components/QuestActions";
 import { QuestPickerSheet } from "@/components/QuestPickerSheet";
-import { TimeBlockCard } from "@/components/TimeBlockCard";
+import { DayPath, type DayPathBlock } from "@/components/plan/DayPath";
 import { PlanSettingsButton, type PlanMode } from "@/components/plan/PlanSettingsButton";
-import { TimeBlockTabs } from "@/components/TimeBlockTabs";
-import { habitVisualsFor } from "@/data/habitVisuals";
 import {
   deleteQuest,
   getDreams,
@@ -28,8 +23,7 @@ import {
   updateQuest,
   type QuestWithBreadcrumb,
 } from "@/db";
-import { useBottomInset } from "@/hooks/useBottomInset";
-import { habitIconForId, useDayHabits } from "@/hooks/useDayHabits";
+import { useDayHabits } from "@/hooks/useDayHabits";
 import { OverdueQuestsModal } from "@/components/OverdueQuestsModal";
 import { currentBlockKey, useDayQuestBlocks } from "@/hooks/useDayQuestBlocks";
 import { useOverduePrompt } from "@/hooks/useOverduePrompt";
@@ -41,30 +35,18 @@ import {
   AppText,
   CalendarIcon,
   Card,
+  IconButton,
   PencilIcon,
-  PlusIcon,
+  ProgressBar,
   SparkIcon,
-  TabScreenHeader,
   ScreenScaffold,
 } from "@/shared/components";
-import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { colors } from "@/theme/colors";
-import {
-  iconSizes,
-  radius,
-  spacing,
-  tabBarClearanceFor,
-  tabBarHeightFor,
-} from "@/theme/theme";
+import { iconSizes, spacing } from "@/theme/theme";
 import { addDays, toDateKey, todayKey } from "@/utils/dates";
 
-const EMPTY_SPACE_SOURCE = require("../../../assets/plan/empty-space.png");
-
-/** Extra scroll clearance so content is not hidden behind the fixed footer. */
-const FOOTER_CLEARANCE = 150;
-const FOOTER_CLEARANCE_COMPACT = 120;
-/** The phone footer card is shorter (64 pt art, tighter bar). */
-const FOOTER_CLEARANCE_PHONE = 96;
+/** Width of the day-progress meter beside the title. */
+const PROGRESS_WIDTH = 132;
 
 /** The quest a day-plan row points at, for the action sheet and its modals. */
 type DayQuestRef = { done: boolean; questId: number; title: string };
@@ -88,17 +70,14 @@ type DayPlanViewProps = {
 
 export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewProps) {
   const router = useRouter();
-  const bottomInset = useBottomInset();
-  const { compact, height, phone } = useLayoutSize();
-  const tabBarHeight = tabBarHeightFor(phone);
-  // The copy and Add quest button overlay the artwork, so it can take most of
-  // the free vertical space while everything stays visible.
-  // 874 * 0.5 = 437 pt of empty art on a 402 pt-wide screen. Phones skip the
-  // artwork entirely — the card sizes itself to the copy instead.
-  const emptyImageHeight = Math.min(560, Math.max(300, Math.round(height * 0.5)));
 
-  // No explicit selection yet → the block matching the clock right now.
-  const [activeKey, setActiveKey] = useState<string | null>(null);
+  // The block the user opened (null = all collapsed), remembered per day —
+  // until they choose, the day opens on its default block.
+  const [openChoice, setOpenChoice] = useState<{
+    date: string;
+    key: string | null;
+  } | null>(null);
+  const [pickerBlockKey, setPickerBlockKey] = useState<string | null>(null);
   const selectedDate = useMemo(() => new Date(`${date}T12:00:00`), [date]);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [questPickerOpen, setQuestPickerOpen] = useState(false);
@@ -114,7 +93,7 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
   );
 
   const dateKey = toDateKey(selectedDate);
-  const { blocks, refresh, toggleQuest } = useDayQuestBlocks(dateKey);
+  const { blocks, loading, refresh, toggleQuest } = useDayQuestBlocks(dateKey);
   const {
     habits: dayHabits,
     refresh: refreshHabits,
@@ -142,93 +121,130 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
 
   const today = new Date();
   const isToday = isSameDay(selectedDate, today);
-  const headerTitle = isToday
-    ? "Today"
-    : phone
-      ? selectedDate.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
-      : formatDayTitle(selectedDate);
+  const weekday = selectedDate.toLocaleDateString("en-US", { weekday: "long" });
+  const monthDay = selectedDate.toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "short",
+  });
+  const headerEyebrow = isToday ? `${weekday} · ${monthDay}` : weekday;
+  const headerTitle = isToday ? "Today" : monthDay;
   // Quests on past days are rolled over on the next load, so adding to a day
   // that has passed would silently vanish — don't offer it.
   const isPastDay = dateKey < todayKey();
 
-  const resolvedActiveKey = activeKey ?? currentBlockKey(blocks, new Date());
-  const activeBlock =
-    blocks.find((block) => block.key === resolvedActiveKey) ?? blocks[0];
+  // Only today has a "now"; on it the trail is walked up to the current block.
+  const nowKey = isToday ? currentBlockKey(blocks, today) : null;
+  const nowTime = blocks.find((block) => block.key === nowKey)?.time;
+  // "Anytime" habits (no block, or one that no longer exists) live in the
+  // flexible block.
+  const flexibleKey =
+    blocks.find((block) => block.time === "Flexible")?.key ?? blocks[0]?.key;
+  const habitBlockKey = (view: (typeof dayHabits)[number]) =>
+    blocks.some((block) => block.key === view.blockKey)
+      ? view.blockKey
+      : flexibleKey;
 
-  // The open block's habits: its own, plus the "Anytime" ones (no block, or
-  // the flexible block) that fit any moment — the same rule Home focuses by.
-  const flexibleKey = blocks.find((block) => block.time === "Flexible")?.key;
-  const habitActionFor = (view: (typeof dayHabits)[number]) => {
-    const subtitle =
-      view.habit.cue ||
-      dreamTitles.get(view.habit.dreamId) ||
-      "Daily habit";
-
+  const pathBlocks: DayPathBlock[] = blocks.map((block) => {
+    const timed = block.time !== "Flexible";
     return {
-      done: view.done,
-      habit: {
-        cue: subtitle,
-        streakDays: view.streakDays,
-        visuals: habitVisualsFor(view.habit),
-      },
-      icon: habitIconForId(view.habit.id),
-      subtitle,
-      title: view.habit.title,
+      icon: block.icon,
+      key: block.key,
+      label: block.label,
+      passed:
+        isPastDay ||
+        (timed &&
+          nowTime !== undefined &&
+          nowTime !== "Flexible" &&
+          block.time < nowTime),
+      time: timed ? block.time : null,
+      items: [
+        ...block.actions.map((action) => ({
+          done: action.done,
+          gainPercent: action.progressPercent,
+          key: `quest-${action.questId}`,
+          kind: "quest" as const,
+          onPress: () =>
+            setMenuQuest({
+              done: action.done,
+              questId: action.questId,
+              title: action.title,
+            }),
+          onToggle: () => {
+            void toggleQuest(action.questId, !action.done);
+          },
+          subtitle: action.dreamTitle || action.subtitle,
+          title: action.title,
+        })),
+        ...dayHabits
+          .filter((view) => habitBlockKey(view) === block.key)
+          .map((view) => ({
+            done: view.done,
+            key: `habit-${view.habit.id}`,
+            kind: "habit" as const,
+            onPress: () => {
+              void openHabitMenu(view);
+            },
+            onToggle: () => {
+              void setHabitDone(view.habit.id, !view.done);
+            },
+            streakDays: view.streakDays,
+            subtitle:
+              view.habit.cue ||
+              dreamTitles.get(view.habit.dreamId) ||
+              "Daily habit",
+            title: view.habit.title,
+          })),
+      ],
     };
-  };
-  const habitsVisibleInBlock = (blockKey: string) =>
-    dayHabits.filter(
-      (view) =>
-        view.blockKey === blockKey ||
-        view.blockKey === null ||
-        view.blockKey === flexibleKey,
-    );
-  const tabBlocks = blocks.map((block) => ({
-    ...block,
-    actions: [
-      ...block.actions,
-      ...dayHabits
-        .filter((view) => (view.blockKey ?? flexibleKey) === block.key)
-        .map(habitActionFor),
-    ].filter((action) => !action.done),
-  }));
-  const blockHabits = activeBlock ? habitsVisibleInBlock(activeBlock.key) : [];
-  // Habit rows follow the block's quests, so a row index past the quests is a
-  // habit — that keeps TimeBlockCard's index-based callbacks working.
-  const questCount = activeBlock?.actions.length ?? 0;
-  const blockActions = activeBlock
-    ? [
-        ...activeBlock.actions,
-        ...blockHabits.map(habitActionFor),
-      ]
-    : [];
-  // The footer scores the whole day, not the open block: every block's quests
-  // plus every habit due today, however they are split across the tabs.
-  const dayQuests = blocks.flatMap((block) => block.actions);
-  const dayTotal = dayQuests.length + dayHabits.length;
-  const dayDone =
-    dayQuests.filter((action) => action.done).length +
-    dayHabits.filter((view) => view.done).length;
+  });
 
-  const openQuestPicker = async () => {
+  // Today opens on the current block; any other day on its first block with
+  // something left to do.
+  const defaultOpenKey =
+    nowKey ??
+    pathBlocks.find((block) => block.items.some((item) => !item.done))?.key ??
+    pathBlocks.find((block) => block.items.length > 0)?.key ??
+    pathBlocks[0]?.key ??
+    null;
+  const openKey =
+    openChoice?.date === dateKey ? openChoice.key : defaultOpenKey;
+  const pickerBlock = blocks.find((block) => block.key === pickerBlockKey);
+
+  // The header scores the whole day: every block's quests plus every habit
+  // due today.
+  const dayItems = pathBlocks.flatMap((block) => block.items);
+  const dayTotal = dayItems.length;
+  const dayDone = dayItems.filter((item) => item.done).length;
+  const dayComplete = dayTotal > 0 && dayDone === dayTotal;
+  const progressLabel = dayComplete
+    ? "Day complete"
+    : dayTotal === 0
+      ? "No steps yet"
+      : `${dayDone} of ${dayTotal} steps`;
+
+  // Opens the picker for one block, and that block with it, so the quests
+  // added show up where the user is looking.
+  const openQuestPicker = async (blockKey: string) => {
     try {
       setPickerQuests(await getSchedulableQuests());
     } catch (cause) {
       console.error("Failed to load quests", cause);
       setPickerQuests([]);
     }
+    setPickerBlockKey(blockKey);
+    setOpenChoice({ date: dateKey, key: blockKey });
     setQuestPickerOpen(true);
   };
 
-  // "Add" schedules the quest into the visible block on the selected day; the
+  // "Add" schedules the quest into the picked block on the selected day; the
   // row leaves the picker so several quests can be added in a row.
   const handleAddQuestToBlock = async (quest: QuestWithBreadcrumb) => {
-    if (!activeBlock) return;
+    if (!pickerBlock) return;
     try {
       await updateQuest(quest.id, {
         scheduledDate: dateKey,
         scheduledTime:
-          activeBlock.time === "Flexible" ? null : activeBlock.time,
+          pickerBlock.time === "Flexible" ? null : pickerBlock.time,
         isPlanned: true,
       });
       setPickerQuests((current) =>
@@ -359,152 +375,75 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
 
   return (
     <View style={styles.screen}>
-      <ScreenScaffold
-        contentStyle={{
-          paddingBottom:
-            bottomInset +
-            tabBarClearanceFor(tabBarHeight) +
-            (phone
-              ? FOOTER_CLEARANCE_PHONE
-              : compact
-                ? FOOTER_CLEARANCE_COMPACT
-                : FOOTER_CLEARANCE),
-        }}
-        tabClearance
-        topInset
-      >
-        <TabScreenHeader
-          leftAction={{
-            accessibilityLabel: "Open calendar",
-            icon: <CalendarIcon size={compact ? 20 : 24} />,
-            onPress: () => setCalendarOpen(true),
-          }}
-          rightSlot={
-            <PlanSettingsButton
-              mode="day"
-              onSelectMode={onSelectMode}
-              onTimeBlocksChanged={refresh}
-              size={compact ? "sm" : "md"}
-            />
-          }
-          title={headerTitle}
-        />
-
-        <TimeBlockTabs
-          activeKey={activeBlock?.key ?? ""}
-          blocks={tabBlocks}
-          onSelect={setActiveKey}
-          style={compact ? styles.tabsCompact : styles.tabs}
-        />
-
-        {activeBlock ? (
-          <TimeBlockCard
-            block={{ ...activeBlock, actions: blockActions }}
-            emptySlot={
-              <View
-                style={[
-                  styles.emptyBlock,
-                  phone
-                    ? styles.emptyBlockPlain
-                    : { height: emptyImageHeight },
-                ]}
-              >
-                {phone ? null : (
-                  <>
-                    <Image
-                      contentFit="cover"
-                      source={EMPTY_SPACE_SOURCE}
-                      style={StyleSheet.absoluteFill}
-                    />
-                    <LinearGradient
-                      colors={["rgba(4, 7, 17, 0)", "rgba(4, 7, 17, 0.88)"]}
-                      style={styles.emptyBlockShade}
-                    />
-                  </>
-                )}
-                <View
-                  style={[
-                    styles.emptyBlockContent,
-                    phone && styles.emptyBlockContentPhone,
-                  ]}
-                >
-                  <AppText align="center" variant="titleSm">
-                    {isPastDay
-                      ? "Nothing was scheduled"
-                      : "Nothing scheduled yet"}
-                  </AppText>
-                  <AppText
-                    align="center"
-                    color={colors.textSecondary}
-                    style={styles.emptyBlockCopy}
-                    variant="bodySmall"
-                  >
-                    {isPastDay
-                      ? "This day has passed — plan from today onward."
-                      : "Add a quest to make progress."}
-                  </AppText>
-                  {isPastDay ? null : (
-                    <AppButton
-                      icon={<PlusIcon color={colors.primary} size={iconSizes.md} />}
-                      iconPosition="before"
-                      label="Add quest"
-                      onPress={openQuestPicker}
-                      style={[
-                        styles.emptyBlockButton,
-                        phone && styles.buttonPhone,
-                      ]}
-                      variant="secondary"
-                    />
-                  )}
-                </View>
-              </View>
-            }
-            onPressAction={(index) => {
-              const action = activeBlock.actions[index];
-              if (action) {
-                setMenuQuest({
-                  done: action.done,
-                  questId: action.questId,
-                  title: action.title,
-                });
-                return;
-              }
-              // Rows past the quests are habits — they get the habit menu.
-              const habit = blockHabits[index - questCount];
-              if (habit) void openHabitMenu(habit);
-            }}
-            onToggleAction={(index) => {
-              const action = activeBlock.actions[index];
-              if (action) {
-                toggleQuest(action.questId, !action.done);
-                return;
-              }
-              const habit = blockHabits[index - questCount];
-              if (habit) setHabitDone(habit.habit.id, !habit.done);
-            }}
-            separated
-            showIntro={false}
-            style={compact ? styles.blockSectionCompact : styles.blockSection}
+      <ScreenScaffold tabClearance topInset>
+        <View style={styles.topBar}>
+          <IconButton
+            accessibilityLabel="Open calendar"
+            icon={<CalendarIcon size={iconSizes.md} />}
+            onPress={() => setCalendarOpen(true)}
           />
-        ) : (
-          <Card style={styles.emptyBlockCard}>
-            <AppText align="center" variant="bodySmall">
-              No quests scheduled for this block.
+          <PlanSettingsButton
+            mode="day"
+            onSelectMode={onSelectMode}
+            onTimeBlocksChanged={refresh}
+          />
+        </View>
+
+        <View style={styles.titleRow}>
+          <View style={styles.titleCopy}>
+            <AppText numberOfLines={1} variant="eyebrow">
+              {headerEyebrow}
             </AppText>
-          </Card>
-        )}
+            <AppText
+              accessibilityRole="header"
+              numberOfLines={1}
+              variant="screenTitle"
+            >
+              {headerTitle}
+            </AppText>
+          </View>
+          <View style={styles.progress}>
+            <AppText
+              align="right"
+              color={dayComplete ? colors.primaryBright : colors.textSecondary}
+              variant="caption"
+            >
+              {progressLabel}
+            </AppText>
+            <ProgressBar
+              value={dayTotal === 0 ? 0 : (dayDone / dayTotal) * 100}
+            />
+          </View>
+        </View>
 
-        {/* The empty state carries its own button; a filled block gets one below. */}
-        {activeBlock && blockActions.length > 0 && !isPastDay ? (
-          <AppButton
-            icon={<PlusIcon color={colors.primary} size={iconSizes.md} />}
-            iconPosition="before"
-            label="Add quest"
-            onPress={openQuestPicker}
-            style={[styles.addMoreButton, phone && styles.buttonPhone]}
-            variant="secondary"
-          />
-        ) : null}
+        <View style={styles.pathSection}>
+          {pathBlocks.length > 0 ? (
+            <DayPath
+              blocks={pathBlocks}
+              nowKey={nowKey}
+              onAddQuest={
+                isPastDay
+                  ? undefined
+                  : (blockKey) => {
+                      void openQuestPicker(blockKey);
+                    }
+              }
+              onToggleBlock={(blockKey) =>
+                setOpenChoice({
+                  date: dateKey,
+                  key: blockKey === openKey ? null : blockKey,
+                })
+              }
+              openKey={openKey}
+            />
+          ) : loading ? null : (
+            <Card style={styles.emptyCard}>
+              <AppText align="center" variant="bodySmall">
+                No time blocks yet. Add them in the plan settings.
+              </AppText>
+            </Card>
+          )}
+        </View>
       </ScreenScaffold>
 
       <OverdueQuestsModal
@@ -518,28 +457,14 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
         visible={overdue.visible}
       />
 
-      <View
-        style={[
-          styles.progressFooter,
-          // Flush against the flat tab bar, spanning the full screen width.
-          { bottom: bottomInset + tabBarHeight },
-        ]}
-      >
-        <TodayProgressCard
-          completedActions={dayDone}
-          label="Day Progress"
-          totalActions={dayTotal}
-        />
-      </View>
-
-      {activeBlock ? (
+      {pickerBlock ? (
         <QuestPickerSheet
           onAdd={handleAddQuestToBlock}
           onClose={() => setQuestPickerOpen(false)}
           quests={pickerQuests}
           subtitle="Pick quests you want to add to this time block."
-          targetLabel={activeBlock.label}
-          time={activeBlock.time !== "Flexible" ? activeBlock.time : null}
+          targetLabel={pickerBlock.label}
+          time={pickerBlock.time !== "Flexible" ? pickerBlock.time : null}
           visible={questPickerOpen}
         />
       ) : null}
@@ -687,11 +612,6 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
 }
 
 const styles = StyleSheet.create({
-  addMoreButton: {
-    alignSelf: "center",
-    marginTop: spacing.md,
-    minWidth: 220,
-  },
   badDayActions: {
     flexDirection: "row",
     gap: spacing.md,
@@ -707,73 +627,39 @@ const styles = StyleSheet.create({
   badDayTitle: {
     marginTop: spacing.xs,
   },
-  blockSection: {
-    marginTop: spacing.lg,
-  },
-  blockSectionCompact: {
-    marginTop: spacing.md,
-  },
-  emptyBlock: {
-    borderRadius: radius.lg,
-    justifyContent: "flex-end",
-    marginTop: spacing.md,
-    overflow: "hidden",
-  },
-  emptyBlockButton: {
-    backgroundColor: colors.secondaryDark,
-    borderColor: colors.primary,
-    marginTop: spacing.lg,
-    minWidth: 220,
-  },
-  /** 220 pt does not fit beside anything on a 370 pt row. */
-  buttonPhone: {
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  emptyBlockCard: {
+  emptyCard: {
     backgroundColor: colors.secondaryDark,
     borderColor: colors.border,
-    marginTop: spacing.md,
     paddingVertical: spacing.lg,
   },
-  emptyBlockContent: {
-    alignItems: "center",
-    padding: spacing.lg,
-    paddingBottom: 64,
+  pathSection: {
+    borderTopColor: colors.divider,
+    borderTopWidth: 1,
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
   },
-  /** No artwork to sit above, so the copy keeps even padding. */
-  emptyBlockContentPhone: {
-    paddingVertical: spacing.xl,
-  },
-  /** The phone empty state is a plain card — no photo behind the copy. */
-  emptyBlockPlain: {
-    backgroundColor: colors.secondaryDark,
-    borderColor: colors.border,
-    borderWidth: 1,
-    justifyContent: "center",
-  },
-  emptyBlockCopy: {
-    marginTop: spacing.sm,
-  },
-  emptyBlockShade: {
-    bottom: 0,
-    height: "60%",
-    left: 0,
-    position: "absolute",
-    right: 0,
-  },
-  progressFooter: {
-    left: 0,
-    position: "absolute",
-    right: 0,
+  progress: {
+    gap: spacing.sm,
+    paddingBottom: spacing.sm,
+    width: PROGRESS_WIDTH,
   },
   screen: {
     flex: 1,
   },
-  tabs: {
+  titleCopy: {
+    flex: 1,
+    gap: spacing.xs,
+    minWidth: 0,
+  },
+  titleRow: {
+    alignItems: "flex-end",
+    flexDirection: "row",
+    gap: spacing.md,
     marginTop: spacing.md,
   },
-  tabsCompact: {
-    marginTop: spacing.md,
+  topBar: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
   },
 });

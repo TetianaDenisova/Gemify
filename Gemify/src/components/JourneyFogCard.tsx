@@ -1,3 +1,4 @@
+import { LinearGradient } from "expo-linear-gradient";
 import { useEffect } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { Easing, Keyframe } from "react-native-reanimated";
@@ -8,16 +9,29 @@ import { useLayoutSize } from "@/hooks/useLayoutSize";
 import {
   AppButton,
   AppText,
+  ArrowRightIcon,
   CheckIcon,
   CloseIcon,
   FogIcon,
 } from "@/shared/components";
 import { colors } from "@/theme/colors";
-import { iconSizes, layout, radius, spacing, withOpacity } from "@/theme/theme";
+import {
+  controls,
+  fontSizes,
+  iconSizes,
+  layout,
+  lineHeights,
+  radius,
+  shadows,
+  spacing,
+  withOpacity,
+} from "@/theme/theme";
 
 /** "The fog has lifted" leaves by itself after this long. */
 const CLEARED_AUTO_HIDE_MS = 6000;
-const ICON_BADGE_SIZE = 28;
+const ICON_BADGE_SIZE = 40;
+const GAUGE_SEGMENT_WIDTH = 14;
+const GAUGE_HEIGHT = 4;
 const DROP_DISTANCE = 16;
 
 const entering = new Keyframe({
@@ -53,31 +67,54 @@ function plural(count: number, one: string, many = `${one}s`): string {
 
 function copyFor(
   level: FogLevel,
-  idleDays: number | null,
   lifting: boolean,
-): { title: string; body: string } {
+): { eyebrow: string; title: string; body: string } {
   if (lifting) {
     return level === 0
-      ? { body: "Your road is clear again.", title: "Step done — the fog lifted" }
+      ? {
+          body: "Your road is clear again.",
+          eyebrow: "Fog lifted",
+          title: "The way ahead is clear",
+        }
       : {
           body: "One more quest or habit and the road is clear.",
-          title: "Step done — half the fog lifted",
+          eyebrow: "Fog thinning",
+          title: "Half the fog lifted",
         };
   }
-  const idle =
-    idleDays !== null && idleDays >= FOG_LIGHT_AFTER_DAYS
-      ? `${plural(idleDays, "day")} without a step`
-      : null;
   if (level === 2) {
     return {
-      body: `${idle ? `${idle}. ` : ""}Complete a quest or a habit and half the fog lifts.`,
-      title: "The road is lost in fog",
+      body: "One step — a quest or a habit — lifts half of it.",
+      eyebrow: "Thick fog",
+      title: "The road is lost",
     };
   }
   return {
-    body: "Complete a quest or a habit and it clears.",
-    title: idle ? `Light fog · ${idle}` : "Light fog",
+    body: "One step — a quest or a habit — clears it.",
+    eyebrow: "Light fog",
+    title: "Mist on the road",
   };
+}
+
+/** Two-segment gauge of how thick the fog is (0–2). */
+function FogGauge({ level, lifting }: { level: FogLevel; lifting: boolean }) {
+  const fill = lifting ? colors.primary : colors.fogWisp;
+  return (
+    <View
+      accessibilityLabel={`Fog ${level} of 2`}
+      style={styles.gauge}
+    >
+      {[1, 2].map((segment) => (
+        <View
+          key={segment}
+          style={[
+            styles.gaugeSegment,
+            segment <= level && { backgroundColor: withOpacity(fill, 0.75) },
+          ]}
+        />
+      ))}
+    </View>
+  );
 }
 
 /**
@@ -103,8 +140,11 @@ export function JourneyFogCard({
     return () => clearTimeout(timer);
   }, [cleared, onDismiss]);
 
-  const { body, title } = copyFor(level, idleDays, lifting);
+  const { body, eyebrow, title } = copyFor(level, lifting);
   const headerHeight = phone ? layout.headerHeightPhone : layout.headerHeight;
+  const accent = lifting ? colors.primary : colors.fogWisp;
+  const showIdle =
+    !lifting && idleDays !== null && idleDays >= FOG_LIGHT_AFTER_DAYS;
 
   return (
     <Animated.View
@@ -116,47 +156,74 @@ export function JourneyFogCard({
         accessibilityLiveRegion="polite"
         style={[styles.card, lifting && styles.cardLifting]}
       >
+        <LinearGradient
+          colors={[withOpacity(accent, 0.12), withOpacity(accent, 0)]}
+          end={{ x: 0.8, y: 1 }}
+          pointerEvents="none"
+          start={{ x: 0, y: 0 }}
+          style={StyleSheet.absoluteFill}
+        />
         <View style={styles.titleRow}>
-          <View style={[styles.iconBadge, lifting && styles.iconBadgeLifting]}>
+          <View
+            style={[
+              styles.iconBadge,
+              { backgroundColor: withOpacity(accent, 0.14), borderColor: withOpacity(accent, 0.3) },
+            ]}
+          >
             {lifting ? (
-              <CheckIcon color={colors.primary} size={iconSizes.sm} />
+              <CheckIcon color={colors.primary} size={iconSizes.md} />
             ) : (
-              <FogIcon color={colors.fogWisp} size={iconSizes.sm} />
+              <FogIcon color={colors.fogWisp} size={iconSizes.md} />
             )}
           </View>
-          <AppText
-            color={colors.textPrimary}
-            style={styles.title}
-            variant="subtitle"
-          >
-            {title}
-          </AppText>
+          <View style={styles.titleCopy}>
+            <View style={styles.eyebrowRow}>
+              <AppText color={accent} variant="captionStrong">
+                {eyebrow.toUpperCase()}
+              </AppText>
+              <FogGauge level={level} lifting={lifting} />
+            </View>
+            <AppText color={colors.textPrimary} variant="pill">
+              {title}
+            </AppText>
+          </View>
           <Pressable
             accessibilityLabel="Hide this message"
             accessibilityRole="button"
             hitSlop={12}
             onPress={onDismiss}
+            style={styles.close}
           >
-            <CloseIcon color={colors.textSecondary} size={iconSizes.sm} />
+            <CloseIcon color={colors.textMuted} size={iconSizes.sm} />
           </Pressable>
         </View>
-        <AppText color={colors.textSecondary} variant="label">
+
+        <AppText color={colors.textSecondary} variant="bodySmall">
+          {showIdle ? (
+            <AppText color={colors.fogWisp} variant="labelStrong">
+              {`${plural(idleDays ?? 0, "day")} without a step. `}
+            </AppText>
+          ) : null}
           {body}
         </AppText>
+
         {level > 0 ? (
           <View style={styles.actions}>
             <AppButton
               density="compact"
+              icon={<ArrowRightIcon color={colors.textOnPrimary} size={iconSizes.sm} />}
               label="Choose a quest"
               onPress={onChooseQuest}
               style={styles.primaryAction}
+              textStyle={styles.actionLabel}
             />
             {level === 2 && !lifting ? (
               <AppButton
                 density="compact"
-                label="Habits"
+                label="Tick a habit"
                 onPress={onOpenHabits}
-                variant="secondary"
+                textStyle={styles.ghostLabel}
+                variant="ghost"
               />
             ) : null}
           </View>
@@ -174,15 +241,16 @@ const styles = StyleSheet.create({
     right: spacing.md + spacing.xs,
   },
   card: {
-    backgroundColor: withOpacity(colors.background, 0.9),
-    borderColor: withOpacity(colors.fogWisp, 0.25),
+    backgroundColor: withOpacity(colors.background, 0.88),
+    borderColor: withOpacity(colors.fogWisp, 0.18),
     borderRadius: radius.card,
     borderWidth: 1,
     gap: spacing.sm + spacing.xs,
     maxWidth: layout.contentMaxWidth,
-    paddingHorizontal: spacing.md + spacing.xs / 2,
-    paddingVertical: spacing.md,
+    overflow: "hidden",
+    padding: spacing.md,
     width: "100%",
+    ...shadows.softDark,
   },
   cardLifting: {
     borderColor: withOpacity(colors.primary, 0.4),
@@ -190,29 +258,56 @@ const styles = StyleSheet.create({
   titleRow: {
     alignItems: "center",
     flexDirection: "row",
-    gap: spacing.sm + spacing.xs / 2,
+    gap: spacing.sm + spacing.xs,
   },
   iconBadge: {
     alignItems: "center",
-    backgroundColor: withOpacity(colors.fogWisp, 0.14),
     borderRadius: radius.round,
+    borderWidth: 1,
     flexShrink: 0,
     height: ICON_BADGE_SIZE,
     justifyContent: "center",
     width: ICON_BADGE_SIZE,
   },
-  iconBadgeLifting: {
-    backgroundColor: withOpacity(colors.primary, 0.18),
-  },
-  title: {
+  titleCopy: {
     flex: 1,
-    fontWeight: "700",
+    gap: spacing.xs / 2,
+  },
+  eyebrowRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  gauge: {
+    flexDirection: "row",
+    gap: spacing.xs / 2,
+  },
+  gaugeSegment: {
+    backgroundColor: withOpacity(colors.fogWisp, 0.15),
+    borderRadius: radius.round,
+    height: GAUGE_HEIGHT,
+    width: GAUGE_SEGMENT_WIDTH,
+  },
+  close: {
+    alignSelf: "flex-start",
   },
   actions: {
+    alignItems: "center",
     flexDirection: "row",
-    gap: spacing.sm + spacing.xs,
+    gap: spacing.sm,
   },
   primaryAction: {
+    borderRadius: radius.round,
     flex: 1,
+    minHeight: controls.button.pill.height,
+  },
+  actionLabel: {
+    fontSize: fontSizes.lg,
+    lineHeight: lineHeights.lg,
+  },
+  ghostLabel: {
+    color: colors.fogWisp,
+    fontSize: fontSizes.md,
+    lineHeight: lineHeights.md,
   },
 });

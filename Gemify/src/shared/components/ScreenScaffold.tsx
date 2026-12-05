@@ -62,6 +62,11 @@ export type ScreenScaffoldProps = {
    */
   constrained?: boolean;
   keyboardAvoiding?: boolean;
+  /**
+   * Top-to-bottom gradient scrim above backgroundImage, replacing the flat
+   * dark overlay (e.g. gradients.mapScrim).
+   */
+  overlayGradient?: readonly [string, string, ...string[]];
   /** Opacity of the dark overlay above backgroundImage. */
   overlayOpacity?: number;
   /** Set false to lay children out directly without a ScrollView. */
@@ -90,6 +95,7 @@ export function ScreenScaffold({
   footerFullBleed = false,
   footerScrim,
   keyboardAvoiding = false,
+  overlayGradient,
   overlayOpacity = 0.45,
   scroll = true,
   scrollProps,
@@ -152,12 +158,22 @@ export function ScreenScaffold({
             source={backgroundImage}
             style={styles.backgroundImage}
           />
-          <View
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor: colors.overlayDark, opacity: overlayOpacity },
-            ]}
-          />
+          {overlayGradient ? (
+            <LinearGradient
+              colors={overlayGradient}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : (
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                {
+                  backgroundColor: colors.overlayDark,
+                  opacity: overlayOpacity,
+                },
+              ]}
+            />
+          )}
         </>
       ) : null}
       {keyboardAvoiding ? (

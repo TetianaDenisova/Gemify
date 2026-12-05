@@ -470,10 +470,18 @@ export const shadows = {
 export const gradients: {
   background: readonly [string, string, ...string[]];
   cta: readonly [string, string, ...string[]];
+  /** Top-heavy scrim over the journey map art, so text can sit on it. */
+  mapScrim: readonly [string, string, ...string[]];
   shimmer: readonly [string, string, ...string[]];
 } = {
   background: [colors.background, colors.backgroundSoft, colors.secondaryDark],
   cta: [colors.primaryBright, colors.primary, colors.primarySoft],
+  mapScrim: [
+    withOpacity(colors.background, 0.94),
+    withOpacity(colors.background, 0.9),
+    withOpacity(colors.background, 0.6),
+    withOpacity(colors.background, 0.74),
+  ],
   shimmer: [
     colors.transparent,
     colors.overlayLight,

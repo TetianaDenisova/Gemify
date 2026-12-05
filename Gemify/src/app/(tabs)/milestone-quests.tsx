@@ -1,5 +1,3 @@
-import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -11,6 +9,12 @@ import {
 import Svg, { Path } from "react-native-svg";
 
 import { CompletionCelebration } from "@/components/CompletionCelebration";
+import {
+  MILESTONE_DETAIL_FIELDS,
+  MilestoneDetailIcon,
+  type MilestoneDetailField,
+  type MilestoneDetailKey,
+} from "@/components/milestoneDetails";
 import {
   AcceptQuestModal,
   QuestActionSheet,
@@ -24,14 +28,17 @@ import {
   createQuest,
   DEFAULT_TIME_BLOCKS,
   deleteQuest,
+  getActiveMilestoneId,
   getDreams,
   getMilestoneById,
   getMilestones,
+  getQuestProgressByMilestone,
   getQuests,
   getTimeBlocks,
   setQuestDone,
   updateQuest,
   type Milestone,
+  type MilestoneQuestProgress,
   type Quest,
   type TimeBlockRecord,
 } from "@/db";
@@ -44,9 +51,10 @@ import {
   BackIcon,
   BulbIcon,
   CalendarIcon,
-  Card,
   CheckIcon,
   Checkbox,
+  ChevronIcon,
+  FogIcon,
   MilestoneIcon,
   PlusIcon,
   ScreenHeader,
@@ -57,16 +65,20 @@ import { colors } from "@/theme/colors";
 import {
   controls,
   fontSizes,
+  gradients,
   iconSizes,
   layout,
   lineHeights,
   pressed,
   radius,
+  shadows,
+  shadowStyle,
   spacing,
+  withOpacity,
 } from "@/theme/theme";
-import { toDateKey } from "@/utils/dates";
+import { formatDayLabel, toDateKey } from "@/utils/dates";
 
-const TREE_MILESTONE_HEADER_SOURCE = require("../../../assets/milestones/tree-milestone-header.png");
+const JOURNEY_MAP_SOURCE = require("../../../assets/journey/level2.png");
 const MILESTONE_DOOR_SOURCE = require("../../../assets/milestones/milestone-door.png");
 
 type PromptState =
@@ -76,6 +88,30 @@ type PromptState =
 
 /** The list splits by state, not by kind: still open vs. finished. */
 type ContentTab = "active" | "done";
+
+/**
+ * Order in which a milestone's facets claim the header: the proof and the
+ * reward lead, and the others move up only when those are empty.
+ */
+const DETAIL_PRIORITY: readonly MilestoneDetailKey[] = [
+  "artifact",
+  "reward",
+  "state",
+  "mentor",
+];
+/** Facets shown before the reader expands the rest. */
+const LEAD_DETAIL_COUNT = 2;
+
+type FilledDetail = { field: MilestoneDetailField; value: string };
+
+function filledDetailsOf(milestone: Milestone | null): FilledDetail[] {
+  if (!milestone) return [];
+  return DETAIL_PRIORITY.flatMap((key) => {
+    const field = MILESTONE_DETAIL_FIELDS.find((entry) => entry.key === key);
+    const value = (milestone[key] ?? "").trim();
+    return field && value.length > 0 ? [{ field, value }] : [];
+  });
+}
 
 /**
  * Human caption for an accepted quest's schedule, e.g. "Today · After work"
@@ -181,19 +217,25 @@ function QuestSparkIcon({
   }
 }
 
-function MilestoneProgressBar({ value }: { value: number }) {
-  const clamped = Math.max(0, Math.min(100, value));
-
+/** One facet of the milestone: icon · label · what the user wrote. */
+function MilestoneDetailRow({
+  detail,
+  divided,
+}: {
+  detail: FilledDetail;
+  divided: boolean;
+}) {
   return (
-    <View style={styles.progressRow}>
-      <View style={styles.progressTrack}>
-        {clamped > 0 ? (
-          <View style={[styles.progressFill, { width: `${clamped}%` }]} />
-        ) : null}
+    <View style={[styles.detailRow, divided && styles.rowDivider]}>
+      <View style={styles.detailIcon}>
+        <MilestoneDetailIcon name={detail.field.icon} size={iconSizes.lg} />
       </View>
-      <AppText color={colors.primary} style={styles.progressValue} variant="pill">
-        {clamped}%
-      </AppText>
+      <View style={styles.detailCopy}>
+        <AppText color={colors.primary} variant="captionStrong">
+          {detail.field.label}
+        </AppText>
+        <AppText variant="pill">{detail.value}</AppText>
+      </View>
     </View>
   );
 }
@@ -206,7 +248,7 @@ function MilestoneProgressBar({ value }: { value: number }) {
  * the action sheet.
  */
 function QuestRow({
-  compact,
+  divided,
   onAccept,
   onOpenMenu,
   onToggleQuest,
@@ -214,7 +256,8 @@ function QuestRow({
   quest,
   timeBlocks,
 }: {
-  compact: boolean;
+  /** Draws the hairline that separates this row from the one above. */
+  divided: boolean;
   phone: boolean;
   onAccept: () => void;
   onOpenMenu: () => void;
@@ -227,7 +270,7 @@ function QuestRow({
   const isAccepted = quest.isPlanned && !quest.isDone;
 
   return (
-    <Card style={[styles.questCard, compact && styles.questCardCompact]}>
+    <View style={[styles.questItem, divided && styles.rowDivider]}>
       {/* The trailing control is a sibling of the row pressable, not a child —
           nested <button> elements are invalid HTML on web. */}
       <View style={styles.questRow}>
@@ -302,7 +345,129 @@ function QuestRow({
           </Pressable>
         )}
       </View>
-    </Card>
+    </View>
+  );
+}
+
+/** Done quests listed on the finish card before the rest fold into "+N more". */
+const FINISH_CARD_QUEST_LIMIT = 3;
+/** The glowing check ring that crowns the finish card. */
+const FINISH_BADGE_SIZE = 72;
+/** How far the step header and the next-step teaser fade behind the finish card. */
+const RECEDED_OPACITY = 0.32;
+
+/**
+ * Replaces the quest tabs once every quest is checked off: the win, what was
+ * done, the reward, and the one action left — closing the milestone. Adding
+ * another quest stays possible but quiet.
+ */
+function MilestoneFinishCard({
+  doneQuests,
+  onAddQuest,
+  onComplete,
+  onToggleQuest,
+  reward,
+}: {
+  doneQuests: readonly Quest[];
+  onAddQuest: () => void;
+  onComplete: () => void;
+  onToggleQuest: (quest: Quest) => void;
+  reward: string | null;
+}) {
+  const today = new Date();
+  const shownQuests = doneQuests.slice(0, FINISH_CARD_QUEST_LIMIT);
+  const hiddenCount = doneQuests.length - shownQuests.length;
+  const rewardField = MILESTONE_DETAIL_FIELDS.find(
+    (field) => field.key === "reward",
+  );
+
+  return (
+    <View style={styles.finishCard}>
+      <View style={styles.finishBadge}>
+        <CheckIcon color={colors.primaryBright} size={iconSizes.lg} />
+      </View>
+      <AppText align="center" color={colors.primary} variant="captionStrong">
+        {`${doneQuests.length} OF ${doneQuests.length} ${
+          doneQuests.length === 1 ? "QUEST" : "QUESTS"
+        } DONE`}
+      </AppText>
+      <AppText accessibilityRole="header" align="center" variant="pill">
+        The road to this milestone is walked
+      </AppText>
+      <AppText align="center" variant="bodySmall">
+        Close the milestone to claim your reward and lift the fog from the next
+        step.
+      </AppText>
+
+      <View style={styles.finishQuests}>
+        {shownQuests.map((quest) => (
+          <Pressable
+            accessibilityLabel={`Mark ${quest.title} as not done`}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: true }}
+            key={quest.id}
+            onPress={() => onToggleQuest(quest)}
+            style={({ pressed: isPressed }) => [
+              styles.finishQuestRow,
+              isPressed && pressed,
+            ]}
+          >
+            <CheckIcon color={colors.primary} size={iconSizes.sm} />
+            <AppText
+              numberOfLines={1}
+              style={styles.finishQuestTitle}
+              variant="bodySmall"
+            >
+              {quest.title}
+            </AppText>
+            {quest.completedAt ? (
+              <AppText variant="caption">
+                {formatDayLabel(toDateKey(new Date(quest.completedAt)), today)}
+              </AppText>
+            ) : null}
+          </Pressable>
+        ))}
+        {hiddenCount > 0 ? (
+          <AppText align="center" variant="caption">
+            {`+${hiddenCount} more`}
+          </AppText>
+        ) : null}
+      </View>
+
+      {reward && rewardField ? (
+        <View style={styles.finishReward}>
+          <MilestoneDetailIcon name={rewardField.icon} size={iconSizes.md} />
+          <View style={styles.detailCopy}>
+            <AppText color={colors.accentViolet} variant="captionStrong">
+              REWARD
+            </AppText>
+            <AppText variant="labelStrong">{reward}</AppText>
+          </View>
+        </View>
+      ) : null}
+
+      <AppButton
+        icon={<CheckIcon color={colors.textOnPrimary} size={iconSizes.md} />}
+        iconPosition="before"
+        label="Complete milestone"
+        onPress={onComplete}
+        size="lg"
+        style={styles.finishButton}
+      />
+      <Pressable
+        accessibilityRole="button"
+        onPress={onAddQuest}
+        style={({ pressed: isPressed }) => [
+          styles.finishAddQuest,
+          isPressed && pressed,
+        ]}
+      >
+        <PlusIcon color={colors.primary} size={iconSizes.sm} />
+        <AppText color={colors.primary} variant="labelStrong">
+          Not quite? Add a quest
+        </AppText>
+      </Pressable>
+    </View>
   );
 }
 
@@ -364,7 +529,7 @@ function ContentTabs({
 
 export default function MilestoneQuestsScreen() {
   const router = useRouter();
-  const { compact: isNarrow, phone } = useLayoutSize();
+  const { phone } = useLayoutSize();
   const { milestoneId: milestoneIdParam, dreamId: dreamIdParam } =
     useLocalSearchParams<{
       milestoneId?: string;
@@ -387,6 +552,18 @@ export default function MilestoneQuestsScreen() {
   /** The dream's full path — targets for "Move to another milestone". */
   const [dreamMilestones, setDreamMilestones] = useState<Milestone[]>([]);
   const [moveQuest, setMoveQuest] = useState<Quest | null>(null);
+  /** The dream's "you are here" milestone, for the header eyebrow. */
+  const [activeMilestoneId, setActiveMilestoneId] = useState<number | null>(
+    null,
+  );
+  /** Quest counts across the dream — the next step's teaser reads them. */
+  const [questProgress, setQuestProgress] = useState<MilestoneQuestProgress[]>(
+    [],
+  );
+  // Keyed by milestone, so switching milestones starts collapsed again.
+  const [expandedDetailsFor, setExpandedDetailsFor] = useState<number | null>(
+    null,
+  );
   const [prompt, setPrompt] = useState<PromptState>(null);
   const [celebrationVisible, setCelebrationVisible] = useState(false);
   const addingDefaultMemory = useRef(false);
@@ -416,11 +593,15 @@ export default function MilestoneQuestsScreen() {
       if (!resolved) {
         setQuests([]);
         setDreamMilestones([]);
+        setActiveMilestoneId(null);
+        setQuestProgress([]);
         return;
       }
 
       setQuests(await getQuests(resolved.id));
       setDreamMilestones(await getMilestones(resolved.dreamId));
+      setActiveMilestoneId(await getActiveMilestoneId(resolved.dreamId));
+      setQuestProgress(await getQuestProgressByMilestone(resolved.dreamId));
     } catch (cause) {
       console.error("Failed to load milestone quests", cause);
     }
@@ -455,6 +636,13 @@ export default function MilestoneQuestsScreen() {
   // The milestone can be closed once every quest is checked off. No quests
   // at all also counts as ready.
   const allQuestsComplete = quests.every((quest) => quest.isDone);
+  // Every quest checked off and the milestone still open: the finish card
+  // takes over and the rest of the screen steps back.
+  const readyToFinish =
+    milestone !== null &&
+    milestone.status !== "completed" &&
+    quests.length > 0 &&
+    allQuestsComplete;
 
   // Reassigns the quest to the picked milestone; both milestones' progress
   // follows from their quest lists, so a reload refreshes everything.
@@ -520,15 +708,6 @@ export default function MilestoneQuestsScreen() {
       addingDefaultMemory.current = false;
     }
   };
-
-  // Every quest is an equal slice of the milestone (mirrors the dream-level
-  // weighted progress in the DB).
-  const milestoneProgress =
-    quests.length > 0
-      ? Math.round(
-          (quests.filter((quest) => quest.isDone).length / quests.length) * 100,
-        )
-      : 0;
 
   const handleToggleQuest = async (quest: Quest) => {
     const nextDone = !quest.isDone;
@@ -604,12 +783,52 @@ export default function MilestoneQuestsScreen() {
     }
   };
 
-  const visibleLabel = `${visibleQuests.length} ${
-    visibleQuests.length === 1 ? "quest" : "quests"
-  }`;
+  const filledDetails = filledDetailsOf(milestone);
+  const hasMoreDetails = filledDetails.length > LEAD_DETAIL_COUNT;
+  const detailsExpanded =
+    milestone !== null && expandedDetailsFor === milestone.id;
+  const shownDetails = detailsExpanded
+    ? filledDetails
+    : filledDetails.slice(0, LEAD_DETAIL_COUNT);
+
+  const stepLabel = milestone
+    ? `Step ${milestone.sequenceNumber + 1} of ${Math.max(
+        dreamMilestones.length,
+        milestone.sequenceNumber + 1,
+      )}`
+    : "";
+  const stepEyebrow = !milestone
+    ? ""
+    : milestone.status === "completed"
+      ? `Completed · ${stepLabel}`
+      : milestone.id === activeMilestoneId
+        ? `You are here · ${stepLabel}`
+        : stepLabel;
+
+  // The step that follows this one on the path, while it is still ahead.
+  const nextMilestone = milestone
+    ? (dreamMilestones
+        .filter(
+          (entry) =>
+            entry.sequenceNumber > milestone.sequenceNumber &&
+            entry.status !== "completed",
+        )
+        .sort((a, b) => a.sequenceNumber - b.sequenceNumber)[0] ?? null)
+    : null;
+  const nextProgress = nextMilestone
+    ? questProgress.find((entry) => entry.milestoneId === nextMilestone.id)
+    : undefined;
+  const nextQuestsLeft = nextProgress
+    ? nextProgress.total - nextProgress.completed
+    : 0;
 
   return (
-    <ScreenScaffold tabClearance topInset>
+    <ScreenScaffold
+      backgroundImage={JOURNEY_MAP_SOURCE}
+      overlayGradient={gradients.mapScrim}
+      tabClearance
+      topInset
+    >
       <ScreenHeader
         buttonSize="md"
         leftAction={{
@@ -631,105 +850,122 @@ export default function MilestoneQuestsScreen() {
             }),
         }}
         style={styles.header}
-        title="Milestone Quests"
       />
 
-      <Card
-        padded={false}
-        style={[styles.milestoneCard, phone && styles.milestoneCardPhone]}
-      >
-        <Image
-          contentFit="cover"
-          source={TREE_MILESTONE_HEADER_SOURCE}
-          style={styles.heroImage}
-        />
-        <LinearGradient
-          colors={[
-            "rgba(4, 7, 17, 0.98)",
-            "rgba(4, 7, 17, 0.74)",
-            "rgba(4, 7, 17, 0.12)",
-          ]}
-          end={{ x: 1, y: 0.5 }}
-          start={{ x: 0, y: 0.5 }}
-          style={StyleSheet.absoluteFill}
-        />
-        <LinearGradient
-          colors={["rgba(4, 7, 17, 0.04)", "rgba(4, 7, 17, 0.8)"]}
-          style={styles.heroBottomShade}
-        />
-        <View
-          style={[styles.milestoneCopy, phone && styles.milestoneCopyPhone]}
-        >
-          {/* The card is the only hero here and the bar identifies it, so the
-              label gives its line to a two-line title. */}
-          {phone ? null : (
-            <AppText color={colors.accentViolet} variant="eyebrow">
-              CURRENT MILESTONE
-            </AppText>
-          )}
-          <AppText numberOfLines={2} style={styles.milestoneTitle} variant="cardTitle">
-            {milestone?.title ?? "No milestone yet"}
+      {/* Where am I: the step sits straight on the darkened map, so the quest
+          panel below stays the only boxed thing on the screen. */}
+      <View style={[styles.step, readyToFinish && styles.receded]}>
+        {stepEyebrow ? (
+          <AppText color={colors.primary} variant="eyebrow">
+            {stepEyebrow}
           </AppText>
-          <MilestoneProgressBar value={milestoneProgress} />
-        </View>
-      </Card>
+        ) : null}
+        <AppText accessibilityRole="header" variant="cardTitle">
+          {milestone?.title ?? "No milestone yet"}
+        </AppText>
 
-      <ContentTabs
-        activeCount={activeQuests.length}
-        activeTab={activeTab}
-        doneCount={doneQuests.length}
-        onChange={setActiveTab}
-      />
+        {shownDetails.length > 0 ? (
+          <View style={styles.details}>
+            {shownDetails.map((detail, index) => (
+              <MilestoneDetailRow
+                detail={detail}
+                divided={index > 0}
+                key={detail.field.key}
+              />
+            ))}
+          </View>
+        ) : null}
 
-      <View style={styles.listToolbar}>
-        {/* The tab above prints the same number in its pill. */}
-        {phone ? null : (
-          <AppText color={colors.textSecondary} variant="meta">
-            {visibleLabel}
-          </AppText>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setPrompt({ kind: "quest" })}
-          style={({ pressed: isPressed }) => [
-            styles.newButton,
-            isPressed && pressed,
-          ]}
-        >
-          <PlusIcon color={colors.primary} size={iconSizes.md} />
-          <AppText color={colors.primary} variant="button">
-            New quest
-          </AppText>
-        </Pressable>
+        {/* No label on purpose: the chevron on the rule says "there is more". */}
+        {hasMoreDetails && milestone ? (
+          <Pressable
+            accessibilityLabel={
+              detailsExpanded
+                ? "Show fewer milestone details"
+                : "Show all milestone details"
+            }
+            accessibilityRole="button"
+            accessibilityState={{ expanded: detailsExpanded }}
+            onPress={() =>
+              setExpandedDetailsFor(detailsExpanded ? null : milestone.id)
+            }
+            style={({ pressed: isPressed }) => [
+              styles.detailsToggle,
+              isPressed && pressed,
+            ]}
+          >
+            <View style={styles.detailsToggleRule} />
+            <View style={styles.detailsTogglePill}>
+              <ChevronIcon
+                direction={detailsExpanded ? "up" : "down"}
+                size={iconSizes.sm}
+                strokeWidth={2.4}
+              />
+            </View>
+            <View style={styles.detailsToggleRule} />
+          </Pressable>
+        ) : null}
       </View>
 
-      {visibleQuests.map((quest) => (
-        <QuestRow
-          compact={isNarrow}
-          key={quest.id}
-          onAccept={() => setAcceptQuest(quest)}
-          onOpenMenu={() => setMenuQuest(quest)}
-          onToggleQuest={() => handleToggleQuest(quest)}
-          phone={phone}
-          quest={quest}
-          timeBlocks={timeBlocks}
+      {/* What do I do now. */}
+      {readyToFinish ? (
+        <MilestoneFinishCard
+          doneQuests={doneQuests}
+          onAddQuest={() => setPrompt({ kind: "quest" })}
+          onComplete={handleCompleteMilestone}
+          onToggleQuest={handleToggleQuest}
+          reward={milestone?.reward?.trim() || null}
         />
-      ))}
+      ) : (
+        <View style={styles.questPanel}>
+          <ContentTabs
+            activeCount={activeQuests.length}
+            activeTab={activeTab}
+            doneCount={doneQuests.length}
+            onChange={setActiveTab}
+          />
 
-      {visibleQuests.length === 0 ? (
-        <Card style={styles.emptyCard}>
-          <AppText align="center" variant="bodySmall">
-            {activeTab === "done"
-              ? "Nothing completed yet. Finished quests collect here."
-              : quests.length > 0
-                ? "Every quest is done. Add another one, or close the milestone below."
-                : "No quests yet. Add the first one to break this milestone into doable steps."}
-          </AppText>
-        </Card>
-      ) : null}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setPrompt({ kind: "quest" })}
+            style={({ pressed: isPressed }) => [
+              styles.newButton,
+              isPressed && pressed,
+            ]}
+          >
+            <PlusIcon color={colors.primary} size={iconSizes.sm} />
+            <AppText color={colors.primary} variant="labelStrong">
+              New quest
+            </AppText>
+          </Pressable>
+
+          {visibleQuests.map((quest, index) => (
+            <QuestRow
+              divided={index > 0}
+              key={quest.id}
+              onAccept={() => setAcceptQuest(quest)}
+              onOpenMenu={() => setMenuQuest(quest)}
+              onToggleQuest={() => handleToggleQuest(quest)}
+              phone={phone}
+              quest={quest}
+              timeBlocks={timeBlocks}
+            />
+          ))}
+
+          {visibleQuests.length === 0 ? (
+            <AppText align="center" style={styles.emptyText} variant="bodySmall">
+              {activeTab === "done"
+                ? "Nothing completed yet. Finished quests collect here."
+                : quests.length > 0
+                  ? "Every quest is done. Add another one, or close the milestone below."
+                  : "No quests yet. Add the first one to break this milestone into doable steps."}
+            </AppText>
+          ) : null}
+        </View>
+      )}
 
       {/* About the milestone, not about a tab — shown under either list. */}
-      {milestone ? (
+      {milestone && !readyToFinish ? (
         milestone.status === "completed" ? (
           <View style={styles.completeRow}>
             <CheckIcon color={colors.primary} size={iconSizes.md} />
@@ -759,6 +995,29 @@ export default function MilestoneQuestsScreen() {
             </AppText>
           )
         )
+      ) : null}
+
+      {/* What comes after. */}
+      {nextMilestone ? (
+        <View style={[styles.nextStep, readyToFinish && styles.receded]}>
+          <View style={styles.nextStepIcon}>
+            <FogIcon color={colors.fogWisp} size={iconSizes.sm} />
+          </View>
+          <View style={styles.nextStepCopy}>
+            <AppText color={colors.fogWisp} variant="captionStrong">
+              {`${readyToFinish ? "UNLOCKS NEXT" : "NEXT IN THE FOG"} · STEP ${
+                nextMilestone.sequenceNumber + 1
+              }`}
+            </AppText>
+            <AppText numberOfLines={2} variant="bodySmall">
+              {nextQuestsLeft > 0
+                ? `${nextMilestone.title} · ${nextQuestsLeft} ${
+                    nextQuestsLeft === 1 ? "quest" : "quests"
+                  }`
+                : nextMilestone.title}
+            </AppText>
+          </View>
+        </View>
       ) : null}
 
       <TextPromptModal
@@ -873,7 +1132,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.round,
     borderWidth: 1.5,
     justifyContent: "center",
-    minHeight: 44,
+    minHeight: layout.minTouchTarget,
     paddingHorizontal: spacing.lg,
   },
   acceptPillLabel: {
@@ -895,120 +1154,201 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     minHeight: controls.button.section.height,
   },
-  emptyCard: {
-    marginBottom: spacing.md,
+  detailCopy: {
+    flex: 1,
+    gap: spacing.xs,
+    minWidth: 0,
+  },
+  detailIcon: {
+    alignItems: "center",
+    justifyContent: "center",
+    width: iconSizes.lg,
+  },
+  detailRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.md,
+    paddingVertical: spacing.md - spacing.xs,
+  },
+  details: {
+    borderTopColor: withOpacity(colors.fogWisp, 0.14),
+    borderTopWidth: 1,
+    marginTop: spacing.md,
+  },
+  detailsToggle: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.md - spacing.xs,
+    minHeight: layout.minTouchTarget,
+  },
+  detailsTogglePill: {
+    alignItems: "center",
+    backgroundColor: withOpacity(colors.background, 0.7),
+    borderColor: colors.border,
+    borderRadius: radius.round,
+    borderWidth: 1,
+    height: spacing.xl,
+    justifyContent: "center",
+    width: layout.minTouchTarget,
+  },
+  detailsToggleRule: {
+    backgroundColor: withOpacity(colors.fogWisp, 0.14),
+    flex: 1,
+    height: 1,
+  },
+  emptyText: {
     paddingVertical: spacing.lg,
+  },
+  finishAddQuest: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    justifyContent: "center",
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+  },
+  finishBadge: {
+    ...shadows.goldGlow,
+    alignItems: "center",
+    backgroundColor: withOpacity(colors.primary, 0.08),
+    borderColor: colors.primary,
+    borderRadius: radius.round,
+    borderWidth: 2,
+    height: FINISH_BADGE_SIZE,
+    justifyContent: "center",
+    marginBottom: spacing.xs,
+    width: FINISH_BADGE_SIZE,
+  },
+  finishButton: {
+    alignSelf: "stretch",
+    marginTop: spacing.xs,
+  },
+  /** The screen's one lit surface while the milestone waits to be closed. */
+  finishCard: {
+    ...shadowStyle({
+      color: colors.primary,
+      elevation: 10,
+      opacity: 0.22,
+      radius: 32,
+    }),
+    alignItems: "center",
+    backgroundColor: colors.surfaceCard,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    gap: spacing.md - spacing.xs,
+    marginTop: spacing.sm,
+    paddingBottom: spacing.sm,
+    paddingHorizontal: spacing.md + spacing.xs,
+    paddingTop: spacing.lg,
+  },
+  finishQuestRow: {
+    alignItems: "center",
+    backgroundColor: withOpacity(colors.textPrimary, 0.04),
+    borderColor: colors.borderSoft,
+    borderRadius: radius.sm + spacing.xs,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.sm + spacing.xs,
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md - spacing.xs,
+  },
+  finishQuestTitle: {
+    flex: 1,
+    minWidth: 0,
+    textDecorationLine: "line-through",
+  },
+  finishQuests: {
+    alignSelf: "stretch",
+    gap: spacing.sm,
+  },
+  finishReward: {
+    alignItems: "center",
+    alignSelf: "stretch",
+    borderColor: withOpacity(colors.accentViolet, 0.5),
+    borderRadius: radius.sm + spacing.xs,
+    borderStyle: "dashed",
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.md - spacing.xs,
+    paddingHorizontal: spacing.md - spacing.xs,
+    paddingVertical: spacing.sm + spacing.xs / 2,
+  },
+  header: {
+    marginBottom: spacing.sm,
+    paddingHorizontal: 0,
   },
   movePickerEmpty: {
     paddingVertical: spacing.md,
   },
-  header: {
-    marginBottom: spacing.md,
-    paddingHorizontal: 0,
-  },
-  heroBottomShade: {
-    bottom: 0,
-    height: "62%",
-    left: 0,
-    position: "absolute",
-    right: 0,
-  },
-  heroImage: {
-    ...StyleSheet.absoluteFill,
-  },
-  listToolbar: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: spacing.md,
-    marginTop: spacing.lg,
-    minHeight: controls.button.section.height,
-  },
-  milestoneCardPhone: {
-    minHeight: 150,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-  },
-  milestoneCard: {
-    borderColor: colors.accentVioletGlow,
-    minHeight: 200,
-    overflow: "hidden",
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
-  },
-  milestoneCopy: {
-    flex: 1,
-    justifyContent: "space-between",
-    maxWidth: "68%",
-    zIndex: 1,
-  },
-  /** The art is a backdrop — on 370 pt the title needs the extra width. */
-  milestoneCopyPhone: {
-    maxWidth: "76%",
-  },
-  milestoneTitle: {
-    marginTop: spacing.md,
-  },
   newButton: {
     alignItems: "center",
-    backgroundColor: "rgba(8, 14, 28, 0.86)",
-    borderColor: colors.borderStrong,
-    borderRadius: controls.button.section.borderRadius,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderStyle: "dashed",
     borderWidth: 1,
     flexDirection: "row",
     gap: spacing.sm,
     justifyContent: "center",
-    minHeight: controls.button.section.height,
-    minWidth: controls.button.section.minWidth,
-    paddingHorizontal: controls.button.section.paddingHorizontal,
+    marginBottom: spacing.xs,
+    marginTop: spacing.md,
+    minHeight: layout.minTouchTarget,
   },
-  progressFill: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.round,
-    height: "100%",
-    minWidth: spacing.lg,
-  },
-  progressRow: {
+  nextStep: {
     alignItems: "center",
+    backgroundColor: withOpacity(colors.background, 0.72),
+    borderColor: withOpacity(colors.fogWisp, 0.28),
+    borderRadius: radius.card,
+    borderStyle: "dashed",
+    borderWidth: 1,
     flexDirection: "row",
-    gap: spacing.md,
+    gap: spacing.md - spacing.xs,
     marginTop: spacing.lg,
-  },
-  progressTrack: {
-    backgroundColor: "rgba(246, 232, 200, 0.18)",
-    borderRadius: radius.round,
-    flex: 1,
-    height: 6,
-    overflow: "hidden",
-  },
-  progressValue: {
-    minWidth: 44,
-  },
-  questCard: {
-    borderColor: "rgba(246, 232, 200, 0.18)",
-    marginBottom: spacing.md,
-    overflow: "hidden",
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
-  },
-  questCardCompact: {
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.md - spacing.xs,
+  },
+  nextStepCopy: {
+    flex: 1,
+    gap: spacing.xs / 2,
+    minWidth: 0,
+  },
+  nextStepIcon: {
+    alignItems: "center",
+    backgroundColor: withOpacity(colors.fogWisp, 0.12),
+    borderColor: withOpacity(colors.fogWisp, 0.25),
+    borderRadius: radius.round,
+    borderWidth: 1,
+    height: spacing.xl + spacing.xs,
+    justifyContent: "center",
+    width: spacing.xl + spacing.xs,
   },
   questCopy: {
     flex: 1,
     minWidth: 0,
   },
+  questItem: {
+    paddingVertical: spacing.md - spacing.xs,
+  },
+  /** The one boxed surface on the screen — the eye lands on the quests. */
+  questPanel: {
+    backgroundColor: withOpacity(colors.background, 0.88),
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    marginTop: spacing.sm,
+    paddingBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
   questRow: {
     alignItems: "center",
     flexDirection: "row",
-    gap: spacing.lg,
+    gap: spacing.md,
   },
   questRowBody: {
     alignItems: "center",
     flex: 1,
     flexDirection: "row",
-    gap: spacing.lg,
+    gap: spacing.md,
     minWidth: 0,
   },
   questScheduleRow: {
@@ -1016,6 +1356,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: spacing.sm,
     marginTop: spacing.xs,
+  },
+  /** Context that steps back while the finish card holds the stage. */
+  receded: {
+    opacity: RECEDED_OPACITY,
+  },
+  rowDivider: {
+    borderTopColor: withOpacity(colors.fogWisp, 0.1),
+    borderTopWidth: 1,
+  },
+  step: {
+    gap: spacing.xs,
   },
   tabButton: {
     alignItems: "center",
@@ -1025,7 +1376,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: spacing.sm,
     justifyContent: "center",
-    minHeight: 56,
+    minHeight: controls.button.section.height,
   },
   tabButtonActive: {
     borderBottomColor: colors.primary,
@@ -1040,10 +1391,8 @@ const styles = StyleSheet.create({
     lineHeight: lineHeights.sm,
   },
   tabs: {
-    borderBottomColor: "rgba(246, 232, 200, 0.2)",
+    borderBottomColor: withOpacity(colors.fogWisp, 0.14),
     borderBottomWidth: 1,
     flexDirection: "row",
-    marginHorizontal: -layout.screenPaddingH,
-    marginTop: spacing.lg,
   },
 });
