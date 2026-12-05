@@ -37,6 +37,10 @@ export const colors = {
 
   danger: "#B85C4A",
 
+  /** Fog of war over an idle journey map: the veil and its drifting wisps. */
+  fog: "#78829E",
+  fogWisp: "#D6DBEC",
+
   overlayDark: "rgba(2, 5, 12, 0.65)",
   overlayLight: "rgba(255, 232, 170, 0.08)",
   scrim: "rgba(2, 5, 12, 0.72)",

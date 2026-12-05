@@ -33,6 +33,7 @@ export {
   DreamIcon,
   DropIcon,
   FlameIcon,
+  FogIcon,
   GearIcon,
   HistoryIcon,
   ImageIcon,

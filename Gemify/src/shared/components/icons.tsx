@@ -353,6 +353,24 @@ export function MilestoneIcon({
 }
 
 /** Filled four-point star used across progress cards and ornaments. */
+/** Drifting fog lines — the journey map's inactivity fog. */
+export function FogIcon({
+  color = colors.primary,
+  size = 20,
+  strokeWidth = 1.8,
+}: IconProps) {
+  return (
+    <Svg fill="none" height={size} viewBox="0 0 24 24" width={size}>
+      <Path
+        d="M3 8h12M6 12h15M3 16h13M7 20h9"
+        stroke={color}
+        strokeLinecap="round"
+        strokeWidth={strokeWidth}
+      />
+    </Svg>
+  );
+}
+
 export function SparkIcon({ color = colors.primary, size = 26 }: IconProps) {
   return (
     <Svg height={size} viewBox="0 0 32 32" width={size}>

@@ -22,6 +22,10 @@ export {
 } from "./dreamsRepository";
 export type { DreamSummary, WeekAscentEntry } from "./dreamsRepository";
 
+// Step history (completed quests, kept habits) — feeds the map's fog
+export { getDreamActivity } from "./activityRepository";
+export type { DreamActivity } from "./activityRepository";
+
 // Settings (device-local key/value: "seen today" flags and the like)
 export { getSetting, setSetting } from "./settingsRepository";
 
