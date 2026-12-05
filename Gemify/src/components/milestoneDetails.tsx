@@ -13,6 +13,8 @@ export type MilestoneDetailField = {
   label: string;
   placeholder: string;
   required?: boolean;
+  /** One-word name for compact prompts (e.g. the "complete this step" chips). */
+  shortLabel: string;
 };
 
 /** The four optional facets of a milestone, in the order the editor lists them. */
@@ -23,6 +25,7 @@ export const MILESTONE_DETAIL_FIELDS: readonly MilestoneDetailField[] = [
     key: "state",
     label: "HOW I WANT TO FEEL ALONG THE WAY",
     placeholder: "How do you want to feel at this stage?",
+    shortLabel: "Feeling",
   },
   {
     description:
@@ -31,6 +34,7 @@ export const MILESTONE_DETAIL_FIELDS: readonly MilestoneDetailField[] = [
     key: "artifact",
     label: "PROOF I’VE ACHIEVED IT",
     placeholder: "What will show that your goal has been achieved?",
+    shortLabel: "Proof",
   },
   {
     description: "",
@@ -38,6 +42,7 @@ export const MILESTONE_DETAIL_FIELDS: readonly MilestoneDetailField[] = [
     key: "mentor",
     label: "WHO WILL HELP ME",
     placeholder: "Who can guide and support you?",
+    shortLabel: "Helper",
   },
   {
     description: "",
@@ -45,6 +50,7 @@ export const MILESTONE_DETAIL_FIELDS: readonly MilestoneDetailField[] = [
     key: "reward",
     label: "MY REWARD FOR ACHIEVING IT",
     placeholder: "How will you reward your progress?",
+    shortLabel: "Reward",
   },
 ];
 

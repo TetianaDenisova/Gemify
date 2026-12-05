@@ -144,7 +144,14 @@ function doneCount(block: DayPathBlock): number {
   return block.items.filter((item) => item.done).length;
 }
 
-function BlockNode({ block, isNow }: { block: DayPathBlock; isNow: boolean }) {
+type BlockNodeProps = {
+  block: DayPathBlock;
+  /** Collapsed block: its icon recedes so the open one stands out. */
+  dimmed?: boolean;
+  isNow: boolean;
+};
+
+function BlockNode({ block, dimmed = false, isNow }: BlockNodeProps) {
   const allDone =
     block.items.length > 0 && doneCount(block) === block.items.length;
 
@@ -163,10 +170,14 @@ function BlockNode({ block, isNow }: { block: DayPathBlock; isNow: boolean }) {
         <BlockIconArt
           color={
             isNow
-              ? colors.primaryBright
-              : block.passed
+              ? dimmed
                 ? colors.primary
-                : colors.textSecondary
+                : colors.primaryBright
+              : dimmed
+                ? colors.textMuted
+                : block.passed
+                  ? colors.primary
+                  : colors.textSecondary
           }
           icon={block.icon}
           size={iconSizes.sm}
@@ -176,13 +187,11 @@ function BlockNode({ block, isNow }: { block: DayPathBlock; isNow: boolean }) {
   );
 }
 
-function summaryFor(block: DayPathBlock): string {
-  if (block.items.length === 0) return "Nothing planned yet";
-  const left = block.items.filter((item) => !item.done);
-  if (left.length === 0) return "All done";
-  return left.length > 1
-    ? `${left[0].title} +${left.length - 1} more`
-    : left[0].title;
+/** "Now · 08:30" for the current block, else its start time. */
+function eyebrowFor(block: DayPathBlock, isNow: boolean): string {
+  return isNow
+    ? ["Now", block.time].filter(Boolean).join(" · ")
+    : (block.time ?? "Any moment");
 }
 
 type BlockRowProps = {
@@ -195,15 +204,12 @@ type BlockRowProps = {
 function ClosedBlock({ block, isNow, onAddQuest, onToggle }: BlockRowProps) {
   const total = block.items.length;
   const hasOpenItems = doneCount(block) < total;
-  const summary = summaryFor(block);
-  const eyebrow = [isNow ? "Now" : null, block.label, block.time]
-    .filter(Boolean)
-    .join(" · ");
+  const eyebrow = eyebrowFor(block, isNow);
 
   return (
     <View style={styles.closedRow}>
       <Pressable
-        accessibilityLabel={`${eyebrow}. ${summary}`}
+        accessibilityLabel={`${block.label}, ${eyebrow}`}
         accessibilityRole="button"
         accessibilityState={{ expanded: false }}
         onPress={onToggle}
@@ -212,10 +218,10 @@ function ClosedBlock({ block, isNow, onAddQuest, onToggle }: BlockRowProps) {
           isPressed && pressed,
         ]}
       >
-        <BlockNode block={block} isNow={isNow} />
+        <BlockNode block={block} dimmed isNow={isNow} />
         <View style={styles.closedCopy}>
           <AppText
-            color={isNow ? colors.primary : colors.textSecondary}
+            color={isNow ? colors.primary : colors.textMuted}
             numberOfLines={1}
             style={styles.upper}
             variant="captionStrong"
@@ -223,15 +229,15 @@ function ClosedBlock({ block, isNow, onAddQuest, onToggle }: BlockRowProps) {
             {eyebrow}
           </AppText>
           <AppText
-            color={hasOpenItems ? colors.textPrimary : colors.textSecondary}
+            color={hasOpenItems ? colors.textSecondary : colors.textMuted}
             numberOfLines={1}
             variant="bodySerif"
           >
-            {summary}
+            {block.label}
           </AppText>
         </View>
         {total > 0 ? (
-          <AppText color={colors.textSecondary} variant="bodySerif">
+          <AppText color={colors.textMuted} variant="bodySerif">
             {doneCount(block)} / {total}
           </AppText>
         ) : null}
@@ -260,9 +266,7 @@ function OpenBlock({ block, isNow, onAddQuest, onToggle }: BlockRowProps) {
     ...block.items.filter((item) => !item.done),
     ...block.items.filter((item) => item.done),
   ];
-  const eyebrow = isNow
-    ? ["Now", block.time].filter(Boolean).join(" · ")
-    : (block.time ?? "Any moment");
+  const eyebrow = eyebrowFor(block, isNow);
 
   return (
     <View style={styles.openRow}>

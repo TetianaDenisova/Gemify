@@ -89,6 +89,7 @@ import {
   AppText,
   ArrowRightIcon,
   Checkbox,
+  Chip,
   CloseIcon,
   IconButton,
   MinusIcon,
@@ -141,6 +142,8 @@ type MilestoneQuestCounts = { completed: number; total: number };
 type MilestoneModalProps = {
   onClose: () => void;
   onDelete: () => void;
+  /** Switches the open read-only card into the editor. */
+  onEdit: () => void;
   onOpenQuests: () => void;
   onSave: (values: MilestoneFormValues) => void;
   onUncomplete: () => void;
@@ -373,8 +376,10 @@ function QuestButtonShimmer() {
 }
 
 type MilestoneFieldInputProps = {
+  autoFocus?: boolean;
   multiline?: boolean;
   onChangeText: (text: string) => void;
+  onSubmitEditing?: () => void;
   placeholder: string;
   style?: StyleProp<TextStyle>;
   value: string;
@@ -382,8 +387,10 @@ type MilestoneFieldInputProps = {
 
 /** Serif value input with the thin underline used by the milestone form. */
 function MilestoneFieldInput({
+  autoFocus = false,
   multiline = false,
   onChangeText,
+  onSubmitEditing,
   placeholder,
   style,
   value,
@@ -392,9 +399,12 @@ function MilestoneFieldInput({
 
   return (
     <TextInput
+      autoFocus={autoFocus}
       onBlur={() => setFocused(false)}
       onChangeText={onChangeText}
       onFocus={() => setFocused(true)}
+      onSubmitEditing={onSubmitEditing}
+      returnKeyType={onSubmitEditing ? "done" : undefined}
       placeholder={placeholder}
       placeholderTextColor={colors.textPlaceholder}
       multiline={multiline}
@@ -409,6 +419,7 @@ function MilestoneFieldInput({
 function MilestoneModal({
   onClose,
   onDelete,
+  onEdit,
   onOpenQuests,
   onSave,
   onUncomplete,
@@ -421,6 +432,9 @@ function MilestoneModal({
   const [draft, setDraft] = useState<MilestoneFormValues>(EMPTY_MILESTONE_FORM);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [lastState, setLastState] = useState<MilestoneModalState | null>(null);
+  // Adding a step asks only for its name; the details stay folded away
+  // until the user opts in (or comes back to the card later).
+  const [showDetails, setShowDetails] = useState(false);
 
   const initialValues: MilestoneFormValues =
     state === null || state.mode === "add"
@@ -443,6 +457,7 @@ function MilestoneModal({
   if (state !== lastState) {
     setLastState(state);
     setConfirmDelete(false);
+    setShowDetails(state?.mode !== "add");
     if (state) {
       setDraft(initialValues);
     }
@@ -525,6 +540,18 @@ function MilestoneModal({
           (field) => (milestone?.[field.key] ?? "").trim().length > 0,
         )
       : MILESTONE_DETAIL_FIELDS;
+  // Details the user skipped while adding the step — offered back as a
+  // gentle "complete this step" prompt on the read-only card.
+  const missingFields =
+    mode === "view"
+      ? MILESTONE_DETAIL_FIELDS.filter(
+          (field) => (milestone?.[field.key] ?? "").trim().length === 0,
+        )
+      : [];
+  const quickAdd = mode === "add" && !showDetails;
+  const submitTitle = () => {
+    if (requiredComplete) onSave(draft);
+  };
 
   return (
     <AppModal
@@ -571,8 +598,12 @@ function MilestoneModal({
                 {mode !== "view" ? (
                   <View style={styles.requiredInputRow}>
                     <MilestoneFieldInput
+                      autoFocus={mode === "add"}
                       onChangeText={(text) => setDraftField("title", text)}
-                      placeholder="Milestone title"
+                      onSubmitEditing={quickAdd ? submitTitle : undefined}
+                      placeholder={
+                        mode === "add" ? "Name this step" : "Milestone title"
+                      }
                       style={[
                         styles.titleInput,
                         styles.requiredInput,
@@ -636,7 +667,27 @@ function MilestoneModal({
                 showsVerticalScrollIndicator={false}
                 style={styles.detailScroll}
               >
-                {mode === "view" ? (
+                {quickAdd ? (
+                  <View style={styles.quickAddBlock}>
+                    <Pressable
+                      accessibilityLabel="Add details to this step now"
+                      accessibilityRole="button"
+                      hitSlop={spacing.sm}
+                      onPress={() => setShowDetails(true)}
+                      style={({ pressed }) => [
+                        styles.quickAddMore,
+                        pressed && pressedStyle,
+                      ]}
+                    >
+                      <PlusIcon color={colors.primary} size={iconSizes.sm} />
+                      <AppText color={colors.primary} variant="eyebrow">
+                        ADD DETAILS NOW
+                      </AppText>
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                {quickAdd ? null : mode === "view" ? (
                   milestone?.photoUri ? (
                     <View
                       style={[
@@ -755,7 +806,7 @@ function MilestoneModal({
                   </Pressable>
                 )}
 
-                {visibleFields.map((field, index) => (
+                {(quickAdd ? [] : visibleFields).map((field, index) => (
                   <View
                     key={field.label}
                     style={[
@@ -827,6 +878,34 @@ function MilestoneModal({
                     </View>
                   </View>
                 ))}
+
+                {missingFields.length > 0 ? (
+                  <View style={styles.completeCard}>
+                    <AppText color={colors.primary} variant="eyebrow">
+                      COMPLETE THIS STEP ·{" "}
+                      {MILESTONE_DETAIL_FIELDS.length - missingFields.length} OF{" "}
+                      {MILESTONE_DETAIL_FIELDS.length}
+                    </AppText>
+                    <AppText color={colors.textMuted} variant="bodySerif">
+                      Now that you see the whole path, give this step a little
+                      more shape.
+                    </AppText>
+                    <View style={styles.completeChips}>
+                      {missingFields.map((field) => (
+                        <Chip
+                          accessibilityLabel={`Add ${field.shortLabel.toLowerCase()}`}
+                          icon={
+                            <MilestoneDetailIcon name={field.icon} size={18} />
+                          }
+                          key={field.key}
+                          label={`+ ${field.shortLabel}`}
+                          onPress={onEdit}
+                          style={styles.completeChip}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
               </ScrollView>
 
               {mode === "view" ? (
@@ -878,7 +957,7 @@ function MilestoneModal({
                     )}
                     <AppButton
                       disabled={!canSave}
-                      label="Save Changes"
+                      label={mode === "add" ? "Add Step" : "Save Changes"}
                       onPress={() => onSave(draft)}
                       style={styles.formActionButton}
                       textStyle={styles.formActionLabel}
@@ -1829,7 +1908,9 @@ export function GoalJourneyMapScreen() {
                     variant="bodySerif"
                   >
                     {milestones.length === 0
-                      ? "What's the final milestone before your dream becomes reality?"
+                      ? dream?.title?.trim()
+                        ? `What's the final milestone before your dream “${dream.title.trim()}” becomes reality?`
+                        : "What's the final milestone before your dream becomes reality?"
                       : `What happened before “${milestones[0].title}”?`}
                   </AppText>
                 </View>
@@ -1912,6 +1993,11 @@ export function GoalJourneyMapScreen() {
       <MilestoneModal
         onClose={() => setModalState(null)}
         onDelete={handleDelete}
+        onEdit={() => {
+          if (modalState?.mode === "view") {
+            setModalState({ milestone: modalState.milestone, mode: "edit" });
+          }
+        }}
         onOpenQuests={() => {
           const displayId =
             modalState && modalState.mode !== "add"
@@ -2217,6 +2303,37 @@ const styles = StyleSheet.create({
   requiredInputRow: {
     alignItems: "center",
     flexDirection: "row",
+  },
+  /** Add mode before details are opened: reassurance + opt-in link. */
+  quickAddBlock: {
+    gap: spacing.md,
+    paddingBottom: spacing.sm,
+    paddingTop: spacing.md,
+  },
+  quickAddMore: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    gap: spacing.xs,
+  },
+  /** Read-only card prompt listing the details still left empty. */
+  completeCard: {
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.borderSoft,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    padding: spacing.md,
+  },
+  completeChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  completeChip: {
+    minHeight: 40,
   },
   requiredInput: {
     flex: 1,
