@@ -90,6 +90,10 @@ async function openAndMigrate(): Promise<SQLiteDatabase> {
   const db = await openDatabaseAsync(DATABASE_NAME);
   if (Platform.OS === "web") {
     preserveStatementErrors(db);
+    // Browser storage is "best-effort" by default and may be evicted under
+    // disk pressure; ask for persistent storage so the database stays put.
+    // Fire-and-forget: a refusal just leaves the default behaviour.
+    void globalThis.navigator?.storage?.persist?.().catch(() => undefined);
   }
   await db.execAsync("PRAGMA journal_mode = WAL;");
   await db.execAsync("PRAGMA foreign_keys = ON;");
