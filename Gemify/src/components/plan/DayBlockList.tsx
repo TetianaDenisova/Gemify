@@ -11,17 +11,15 @@ const ROW_HEIGHT = 52;
 
 type DayBlockListProps = {
   blocks: readonly DayBlock[];
-  heading: string;
   /** Omit on a day that has passed: empty blocks then show no "+ Add". */
   onAddQuest?: (blockKey: string) => void;
-  /** Brings a block up into the focus card. */
+  /** Expands a block in place, collapsing the one that was open. */
   onSelect: (blockKey: string) => void;
 };
 
-/** The day's other blocks as one-line rows: time · name · count. */
+/** The day's collapsed blocks as one-line rows: time · name · count. */
 export function DayBlockList({
   blocks,
-  heading,
   onAddQuest,
   onSelect,
 }: DayBlockListProps) {
@@ -29,13 +27,6 @@ export function DayBlockList({
 
   return (
     <View>
-      <AppText
-        color={colors.textMuted}
-        style={styles.heading}
-        variant="captionStrong"
-      >
-        {heading}
-      </AppText>
       {blocks.map((block) => {
         const total = block.items.length;
         const empty = total === 0;
@@ -47,6 +38,7 @@ export function DayBlockList({
               addable ? `Add quest to ${block.label}` : `Open ${block.label}`
             }
             accessibilityRole="button"
+            accessibilityState={{ expanded: false }}
             key={block.key}
             onPress={() =>
               addable ? onAddQuest(block.key) : onSelect(block.key)
@@ -77,7 +69,7 @@ export function DayBlockList({
             )}
             <ChevronIcon
               color={colors.textMuted}
-              direction="right"
+              direction="down"
               size={iconSizes.sm}
             />
           </Pressable>
@@ -88,10 +80,6 @@ export function DayBlockList({
 }
 
 const styles = StyleSheet.create({
-  heading: {
-    marginBottom: spacing.xs,
-    textTransform: "uppercase",
-  },
   label: {
     flex: 1,
     minWidth: 0,

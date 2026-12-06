@@ -237,9 +237,14 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
   // Today, the blocks the clock has moved past fold into "left behind";
   // every other day lists all of its blocks.
   const behindToday = (block: DayBlock) => isToday && block.passed;
-  const restBlocks = ordered.filter(
-    (block) => block.key !== focusKey && !behindToday(block),
+  // The open block stays in its place in the day, accordion-style: the
+  // collapsed rows before it, the open card, then the rows after it.
+  const listedBlocks = ordered.filter(
+    (block) => block.key === focusKey || !behindToday(block),
   );
+  const focusIndex = listedBlocks.findIndex((block) => block.key === focusKey);
+  const blocksBefore = listedBlocks.slice(0, Math.max(0, focusIndex));
+  const blocksAfter = listedBlocks.slice(focusIndex + 1);
   const leftBehindItems = ordered
     .filter((block) => block.key !== focusKey && behindToday(block))
     .flatMap((block) =>
@@ -273,6 +278,15 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
     setOpenChoice({ date: dateKey, key: blockKey });
     setQuestPickerOpen(true);
   };
+
+  const selectBlock = (blockKey: string) =>
+    setOpenChoice({ date: dateKey, key: blockKey });
+  // A day that has passed offers no "+ Add" on its empty rows.
+  const addQuestToBlock = isPastDay
+    ? undefined
+    : (blockKey: string) => {
+        void openQuestPicker(blockKey);
+      };
 
   // "Add" schedules the quest into the picked block on the selected day. The
   // row stays in the picker marked "Added" (tap it to undo), so several
@@ -483,6 +497,11 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
 
         {focusBlock ? (
           <View style={styles.sections}>
+            <DayBlockList
+              blocks={blocksBefore}
+              onAddQuest={addQuestToBlock}
+              onSelect={selectBlock}
+            />
             <DayFocusCard
               block={focusBlock}
               isNow={focusBlock.key === nowKey}
@@ -496,18 +515,9 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
               }
             />
             <DayBlockList
-              blocks={restBlocks}
-              heading={isToday ? "Rest of the day" : "Other blocks"}
-              onAddQuest={
-                isPastDay
-                  ? undefined
-                  : (blockKey) => {
-                      void openQuestPicker(blockKey);
-                    }
-              }
-              onSelect={(blockKey) =>
-                setOpenChoice({ date: dateKey, key: blockKey })
-              }
+              blocks={blocksAfter}
+              onAddQuest={addQuestToBlock}
+              onSelect={selectBlock}
             />
             <LeftBehind key={dateKey} items={leftBehindItems} />
           </View>
