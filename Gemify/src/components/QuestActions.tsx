@@ -119,6 +119,7 @@ export function QuestActionSheet({
   onDoToday,
   onEdit,
   onMoveToMilestone,
+  onMarkNotDone,
   onMoveToTomorrow,
   onSchedule,
   onUnschedule,
@@ -133,6 +134,8 @@ export function QuestActionSheet({
   onEdit: () => void;
   /** When given, adds "Move to another milestone" (opens a picker). */
   onMoveToMilestone?: () => void;
+  /** When given, a done quest offers "Mark as not done". */
+  onMarkNotDone?: () => void;
   /** When given, adds a "Move to tomorrow" quick action. */
   onMoveToTomorrow?: () => void;
   onSchedule: () => void;
@@ -157,6 +160,7 @@ export function QuestActionSheet({
         !quest?.isDone && (quest?.overdue && onDoToday ?
           { id: "today", icon: SunHorizonIcon, label: "Do it today", onPress: onDoToday } :
           { id: "complete", icon: CheckIcon, label: "Complete now", kind: "completion", onPress: onCompleteNow }),
+        quest?.isDone && onMarkNotDone && { id: "undo", icon: CloseIcon, label: "Mark as not done", onPress: onMarkNotDone },
         { id: "delete", icon: TrashIcon, label: "Delete", kind: "destructive", onPress: onDelete },
       ]}
     />

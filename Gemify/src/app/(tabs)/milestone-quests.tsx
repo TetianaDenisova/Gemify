@@ -60,7 +60,6 @@ import {
   BulbIcon,
   CalendarIcon,
   CheckIcon,
-  Checkbox,
   ChevronIcon,
   MilestoneIcon,
   PlusIcon,
@@ -170,7 +169,9 @@ function MilestoneDetailRow({
         <AppText color={colors.primary} variant="captionStrong">
           {detail.field.label}
         </AppText>
-        <AppText variant="pill">{detail.value}</AppText>
+        <AppText style={styles.detailValue} variant="pill">
+          {detail.value}
+        </AppText>
       </View>
     </View>
   );
@@ -180,24 +181,20 @@ function MilestoneDetailRow({
  * One quest as a stop on the milestone's road. A fresh quest is violet with
  * an ACCEPT pill (opens the accept modal); an accepted one turns gold,
  * captions its schedule ("Today · After work") and shows an ACCEPTED tag; a
- * done one is checked off with a check that un-dones. Tapping the stop body
- * opens the action sheet.
+ * done one is checked off (undo lives in its action sheet). Tapping the stop
+ * body opens the action sheet.
  */
 function QuestStop({
   isNext,
   onAccept,
   onOpenMenu,
-  onToggleQuest,
-  phone,
   quest,
   timeBlocks,
 }: {
   /** The first open quest — the road's next step. */
   isNext: boolean;
-  phone: boolean;
   onAccept: () => void;
   onOpenMenu: () => void;
-  onToggleQuest: () => void;
   quest: Quest;
   timeBlocks: readonly TimeBlockRecord[];
 }) {
@@ -211,22 +208,6 @@ function QuestStop({
         icon={<CheckIcon color={colors.primaryBright} size={iconSizes.md} />}
         onPress={onOpenMenu}
         title={quest.title}
-        trailing={
-          <Pressable
-            accessibilityLabel="Mark the quest as not done"
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: true }}
-            hitSlop={8}
-            onPress={onToggleQuest}
-          >
-            <Checkbox
-              appearance="outline"
-              checked
-              shape="circle"
-              size={phone ? 36 : 44}
-            />
-          </Pressable>
-        }
         variant="done"
       />
     );
@@ -256,9 +237,9 @@ function QuestStop({
       trailing={
         isAccepted ? (
           <View style={styles.acceptedTag}>
-            <View style={styles.acceptedDot} />
+            <CheckIcon color={colors.primarySoft} size={ACCEPTED_ICON_SIZE} />
             <AppText
-              color={colors.textMuted}
+              color={colors.primarySoft}
               style={styles.acceptPillLabel}
               variant="captionStrong"
             >
@@ -290,6 +271,11 @@ function QuestStop({
     />
   );
 }
+
+/** Height of the road's ACCEPT pill; with its hitSlop it still meets 44pt. */
+const ACCEPT_PILL_HEIGHT = 36;
+/** Check in front of the ACCEPTED tag — sized to its caps. */
+const ACCEPTED_ICON_SIZE = 14;
 
 /** Done quests listed on the finish card before the rest fold into "+N more". */
 const FINISH_CARD_QUEST_LIMIT = 3;
@@ -879,8 +865,6 @@ export default function MilestoneQuestsScreen() {
                       isNext={false}
                       onAccept={() => setAcceptQuest(quest)}
                       onOpenMenu={() => setMenuQuest(quest)}
-                      onToggleQuest={() => handleToggleQuest(quest)}
-                      phone={phone}
                       quest={quest}
                       timeBlocks={timeBlocks}
                     />
@@ -894,8 +878,6 @@ export default function MilestoneQuestsScreen() {
                   isNext={index === 0}
                   onAccept={() => setAcceptQuest(quest)}
                   onOpenMenu={() => setMenuQuest(quest)}
-                  onToggleQuest={() => handleToggleQuest(quest)}
-                  phone={phone}
                   quest={quest}
                   timeBlocks={timeBlocks}
                 />
@@ -986,6 +968,10 @@ export default function MilestoneQuestsScreen() {
       <QuestActionSheet
         onClose={() => setMenuQuest(null)}
         onCompleteNow={handleMenuCompleteNow}
+        onMarkNotDone={() => {
+          if (menuQuest) handleToggleQuest(menuQuest);
+          setMenuQuest(null);
+        }}
         onSchedule={() => {
           setAcceptQuest(menuQuest);
           setMenuQuest(null);
@@ -1066,30 +1052,26 @@ export default function MilestoneQuestsScreen() {
 }
 
 const styles = StyleSheet.create({
-  acceptedDot: {
-    backgroundColor: colors.textMuted,
-    borderRadius: radius.round,
-    height: 7,
-    width: 7,
-  },
   acceptedTag: {
     alignItems: "center",
     flexDirection: "row",
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
+  /** Compact on the road; hitSlop on the pressable keeps the 44pt target. */
   acceptPill: {
     alignItems: "center",
+    backgroundColor: withOpacity(colors.primary, 0.1),
     borderColor: colors.border,
     borderRadius: radius.round,
-    borderWidth: 1.5,
+    borderWidth: 1,
     justifyContent: "center",
-    minHeight: layout.minTouchTarget,
-    paddingHorizontal: spacing.lg,
+    minHeight: ACCEPT_PILL_HEIGHT,
+    paddingHorizontal: spacing.md,
   },
   acceptPillLabel: {
-    fontSize: fontSizes.sm,
-    letterSpacing: 1.8,
-    lineHeight: lineHeights.sm,
+    fontSize: fontSizes.xs,
+    letterSpacing: 1.4,
+    lineHeight: lineHeights.xs,
   },
   completeButton: {
     marginTop: spacing.lg,
@@ -1109,6 +1091,10 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: spacing.xs,
     minWidth: 0,
+  },
+  detailValue: {
+    fontSize: fontSizes.md,
+    lineHeight: lineHeights.md,
   },
   detailIcon: {
     alignItems: "center",
