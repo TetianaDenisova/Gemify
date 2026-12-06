@@ -172,8 +172,8 @@ const FogWisp = memo(function FogWisp({
 });
 
 /**
- * The inactivity fog drawn over the journey map, above the milestones and
- * below nothing that takes touches: everything stays tappable through it.
+ * The inactivity fog drawn over the journey map art, below the milestones:
+ * markers, numbers and labels stay fully visible and tappable above it.
  * Thick fog is the full veil; light fog is the same veil, thinner. It thins
  * out toward `clearY` so the road already walked stays in view.
  */

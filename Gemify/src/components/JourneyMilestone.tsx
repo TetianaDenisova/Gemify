@@ -65,8 +65,6 @@ const LABEL_WIDTH = 148;
 const LABEL_RING_OVERLAP = 18;
 /** The active step's ring is drawn larger so it reads first on the path. */
 const ACTIVE_RING_SCALE = 1.5;
-/** Steps other than the active one recede so it stands out. */
-const UPCOMING_OPACITY = 0.55;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
@@ -202,7 +200,6 @@ export const JourneyMilestone = memo(function JourneyMilestone({
           height: groupHeight,
           // The active step draws over its neighbours' labels and rings.
           zIndex: active ? 40 : 20 - milestone.id,
-          opacity: emphasis === "upcoming" ? UPCOMING_OPACITY : 1,
         },
       ]}
     >

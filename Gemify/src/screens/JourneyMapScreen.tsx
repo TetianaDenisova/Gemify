@@ -1805,6 +1805,24 @@ export function GoalJourneyMapScreen() {
           visibleImageRight,
         }) => (
           <>
+            {/* Under the milestones: the fog veils the map, never the
+                markers, their numbers or their labels. */}
+            {showFog && fog ? (
+              <JourneyFog
+                clearY={fogClearY * imageHeight}
+                focus={{
+                  x: positions[fogMilestoneIndex].x * imageWidth,
+                  y: positions[fogMilestoneIndex].y * imageHeight,
+                }}
+                imageWidth={imageWidth}
+                key={fog.dreamId}
+                level={fog.level}
+                liftedFrom={fog.liftedFrom}
+                visibleImageLeft={visibleImageLeft}
+                visibleImageRight={visibleImageRight}
+              />
+            ) : null}
+
             {displayMilestones.map((milestone, index) => (
               <JourneyMilestone
                 animateLight={milestone.id === nextMilestoneId}
@@ -1834,22 +1852,6 @@ export function GoalJourneyMapScreen() {
                 visibleImageRight={visibleImageRight}
               />
             ))}
-
-            {showFog && fog ? (
-              <JourneyFog
-                clearY={fogClearY * imageHeight}
-                focus={{
-                  x: positions[fogMilestoneIndex].x * imageWidth,
-                  y: positions[fogMilestoneIndex].y * imageHeight,
-                }}
-                imageWidth={imageWidth}
-                key={fog.dreamId}
-                level={fog.level}
-                liftedFrom={fog.liftedFrom}
-                visibleImageLeft={visibleImageLeft}
-                visibleImageRight={visibleImageRight}
-              />
-            ) : null}
 
             {insertSlots.map((slot) => {
               const slotPosition = getInsertSlotPosition(slot);
