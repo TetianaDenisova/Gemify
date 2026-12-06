@@ -60,13 +60,11 @@ import {
   BulbIcon,
   CalendarIcon,
   CheckIcon,
-  Checkbox,
   ChevronIcon,
   MilestoneIcon,
   PlusIcon,
   ScreenHeader,
   ScreenScaffold,
-  SparkIcon,
 } from "@/shared/components";
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { colors } from "@/theme/colors";
@@ -182,7 +180,8 @@ function MilestoneDetailRow({
  * One quest as a stop on the milestone's road. A fresh quest is violet with
  * an ACCEPT pill (opens the accept modal);
  * an accepted one turns gold,
- * captions its schedule ("Today · After work") and offers a check circle; a
+ * captions its schedule ("Today · After work") and its node becomes an empty
+ * ring that checks it off; a
  * done one is checked off (undo lives in its action sheet). Tapping the stop
  * body opens the action sheet.
  */
@@ -227,27 +226,23 @@ function QuestStop({
           />
         ) : undefined
       }
+      // Scheduled: the next move is doing it, so its node is an empty ring
+      // that checks the quest off — one circle, on the road itself.
       icon={
-        <SparkIcon
-          color={isAccepted ? colors.primary : colors.accentViolet}
-          size={iconSizes.md}
-        />
+        isAccepted ? null : (
+          // Unplanned: the calendar says what the stop is waiting for — a day.
+          <CalendarIcon color={colors.primary} size={iconSizes.md} />
+        )
+      }
+      nodeAction={
+        isAccepted
+          ? { accessibilityLabel: `Mark ${quest.title} as done`, onPress: onComplete }
+          : undefined
       }
       onPress={onOpenMenu}
       title={quest.title}
       trailing={
-        isAccepted ? (
-          // Scheduled: the next move is doing it, so the stop offers the
-          // check straight away.
-          <Checkbox
-            accessibilityLabel={`Mark ${quest.title} as done`}
-            appearance="glow"
-            checked={false}
-            onPress={onComplete}
-            shape="circle"
-            size={ROAD_ACTION_SIZE}
-          />
-        ) : (
+        isAccepted ? undefined : (
           <Pressable
             accessibilityLabel={`Accept the quest ${quest.title}`}
             accessibilityRole="button"
@@ -275,7 +270,7 @@ function QuestStop({
 
 /** Check inside a done quest's half-size node. */
 const DONE_CHECK_SIZE = 12;
-/** Height of a quest stop's action (ACCEPT pill, check circle); hitSlop keeps 44pt. */
+/** Height of the ACCEPT pill; its hitSlop keeps the 44pt target. */
 const ROAD_ACTION_SIZE = 36;
 
 /** Done quests listed on the finish card before the rest fold into "+N more". */

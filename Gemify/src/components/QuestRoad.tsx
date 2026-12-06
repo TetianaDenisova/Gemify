@@ -7,6 +7,7 @@ import {
   layout,
   pressed,
   radius,
+  shadowStyle,
   spacing,
   withOpacity,
 } from "@/theme/theme";
@@ -23,7 +24,7 @@ const SPACER_DOT_GAP = 7;
 
 /**
  * Look of a stop's round node:
- * - `quest`: an open quest (violet) · `accepted`: scheduled (gold ring)
+ * - `quest`: an open quest (gold spark) · `accepted`: scheduled (bright ring)
  * - `done`: checked off (gold fill) · `add`: dashed "add a stop"
  * - `goal`: the milestone at the end of the road · `goalReached`: it is closed
  */
@@ -44,6 +45,11 @@ export type RoadStopProps = {
   icon: ReactNode;
   /** The last stop draws no connector below its node. */
   last?: boolean;
+  /**
+   * Makes the node its own button (e.g. the check of a scheduled quest),
+   * separate from the body's onPress.
+   */
+  nodeAction?: { accessibilityLabel: string; onPress: () => void };
   /** Half-size node, for stops that step back (e.g. checked-off quests). */
   small?: boolean;
   onPress?: () => void;
@@ -76,6 +82,7 @@ export function RoadStop({
   caption,
   icon,
   last = false,
+  nodeAction,
   onPress,
   small = false,
   strikeTitle = true,
@@ -83,20 +90,36 @@ export function RoadStop({
   trailing,
   variant,
 }: RoadStopProps) {
+  const node = (
+    <View
+      style={[styles.node, small && styles.nodeSmall, nodeStyles[variant]]}
+    >
+      {icon}
+    </View>
+  );
+  // A fixed-width slot keeps smaller nodes centred on the road.
+  const nodeSlot = nodeAction ? (
+    <Pressable
+      accessibilityLabel={nodeAction.accessibilityLabel}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: false }}
+      onPress={nodeAction.onPress}
+      style={({ pressed: isPressed }) => [
+        styles.nodeSlot,
+        isPressed && pressed,
+      ]}
+    >
+      {node}
+    </Pressable>
+  ) : (
+    <View style={styles.nodeSlot}>{node}</View>
+  );
+
   const body = (
     <>
-      {/* A fixed-width slot keeps smaller nodes centred on the road. */}
-      <View style={styles.nodeSlot}>
-        <View
-          style={[
-            styles.node,
-            small && styles.nodeSmall,
-            nodeStyles[variant],
-          ]}
-        >
-          {icon}
-        </View>
-      </View>
+      {/* With its own action the node sits outside the body pressable —
+          nested <button> elements are invalid HTML on web. */}
+      {nodeAction ? null : nodeSlot}
       <View style={styles.copy}>
         {typeof title === "string" ? (
           <AppText
@@ -129,6 +152,7 @@ export function RoadStop({
         </View>
       )}
       <View style={[styles.row, !last && styles.rowSpaced]}>
+        {nodeAction ? nodeSlot : null}
         {/* The trailing control is a sibling of the body pressable — nested
             <button> elements are invalid HTML on web. */}
         {onPress ? (
@@ -184,9 +208,17 @@ const titleColor: Record<RoadNodeVariant, string> = {
 };
 
 const nodeStyles = StyleSheet.create({
+  /** A scheduled quest's check ring: bright and glowing so it reads as tappable. */
   accepted: {
-    backgroundColor: withOpacity(colors.primary, 0.12),
-    borderColor: colors.primary,
+    ...shadowStyle({
+      color: colors.primary,
+      elevation: 6,
+      opacity: 0.6,
+      radius: 10,
+    }),
+    backgroundColor: withOpacity(colors.primary, 0.16),
+    borderColor: colors.primaryBright,
+    borderWidth: 2,
   },
   add: {
     backgroundColor: colors.background,
@@ -206,8 +238,8 @@ const nodeStyles = StyleSheet.create({
     borderColor: colors.primaryBright,
   },
   quest: {
-    backgroundColor: withOpacity(colors.accentViolet, 0.14),
-    borderColor: colors.accentViolet,
+    backgroundColor: withOpacity(colors.primary, 0.12),
+    borderColor: colors.primary,
   },
 });
 
