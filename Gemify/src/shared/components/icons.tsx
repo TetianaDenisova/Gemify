@@ -352,6 +352,35 @@ export function MilestoneIcon({
   );
 }
 
+/** Faceted gem — the milestone waiting at the end of the quest road. */
+export function GemIcon({
+  color = colors.primaryBright,
+  fill = "none",
+  size = 44,
+  strokeWidth = 1.1,
+}: IconProps & { fill?: string }) {
+  return (
+    <Svg height={size} viewBox="0 0 24 24" width={size}>
+      <Path
+        d="M6 4h12l3.5 5L12 21 2.5 9Z"
+        fill={fill}
+        stroke={color}
+        strokeLinejoin="round"
+        strokeWidth={strokeWidth}
+      />
+      <Path
+        d="M2.5 9h19M9 4l3 5 3-5M7.5 9 12 21l4.5-12"
+        fill="none"
+        stroke={color}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.55}
+        strokeWidth={strokeWidth}
+      />
+    </Svg>
+  );
+}
+
 /** Filled four-point star used across progress cards and ornaments. */
 /** Drifting fog lines — the journey map's inactivity fog. */
 export function FogIcon({

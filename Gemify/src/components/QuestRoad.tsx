@@ -12,7 +12,8 @@ import {
   withOpacity,
 } from "@/theme/theme";
 
-const NODE_SIZE = 44;
+/** Round node of a stop; its slot is padded out to the touch target. */
+const NODE_SIZE = 35;
 /** A small stop's node — half the size, on the same line. */
 const SMALL_NODE_SIZE = NODE_SIZE / 2;
 const DOT_SIZE = 3;
@@ -103,6 +104,7 @@ export function RoadStop({
       accessibilityLabel={nodeAction.accessibilityLabel}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: false }}
+      hitSlop={(layout.minTouchTarget - NODE_SIZE) / 2}
       onPress={nodeAction.onPress}
       style={({ pressed: isPressed }) => [
         styles.nodeSlot,
@@ -225,21 +227,29 @@ const nodeStyles = StyleSheet.create({
     borderColor: withOpacity(colors.primary, 0.5),
     borderStyle: "dashed",
   },
+  // Done stops step back: neutral, no gold — the gold belongs to what's ahead.
   done: {
-    backgroundColor: withOpacity(colors.primary, 0.22),
-    borderColor: colors.primary,
+    backgroundColor: withOpacity(colors.textPrimary, 0.06),
+    borderColor: withOpacity(colors.textPrimary, 0.3),
   },
+  // The milestone is no round stop: its icon (a gem) is the whole node.
   goal: {
-    backgroundColor: withOpacity(colors.primary, 0.08),
-    borderColor: withOpacity(colors.primaryBright, 0.45),
+    borderWidth: 0,
   },
   goalReached: {
-    backgroundColor: withOpacity(colors.primary, 0.28),
-    borderColor: colors.primaryBright,
+    borderWidth: 0,
   },
+  /** An open quest glows like a scheduled one; only its calendar sets it apart. */
   quest: {
-    backgroundColor: withOpacity(colors.primary, 0.12),
-    borderColor: colors.primary,
+    ...shadowStyle({
+      color: colors.primary,
+      elevation: 6,
+      opacity: 0.6,
+      radius: 10,
+    }),
+    backgroundColor: withOpacity(colors.primary, 0.16),
+    borderColor: colors.primaryBright,
+    borderWidth: 2,
   },
 });
 

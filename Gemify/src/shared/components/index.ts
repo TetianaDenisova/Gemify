@@ -35,6 +35,7 @@ export {
   FlameIcon,
   FogIcon,
   GearIcon,
+  GemIcon,
   HistoryIcon,
   ImageIcon,
   LockIcon,

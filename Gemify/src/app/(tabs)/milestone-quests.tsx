@@ -61,6 +61,7 @@ import {
   CalendarIcon,
   CheckIcon,
   ChevronIcon,
+  GemIcon,
   MilestoneIcon,
   PlusIcon,
   ScreenHeader,
@@ -206,7 +207,7 @@ function QuestStop({
     return (
       <RoadStop
         accessibilityLabel={accessibilityLabel}
-        icon={<CheckIcon color={colors.primaryBright} size={DONE_CHECK_SIZE} />}
+        icon={<CheckIcon color={colors.textSecondary} size={DONE_CHECK_SIZE} />}
         onPress={onOpenMenu}
         small
         title={quest.title}
@@ -231,7 +232,7 @@ function QuestStop({
       icon={
         isAccepted ? null : (
           // Unplanned: the calendar says what the stop is waiting for — a day.
-          <CalendarIcon color={colors.primary} size={iconSizes.md} />
+          <CalendarIcon color={colors.primaryBright} size={iconSizes.sm} />
         )
       }
       nodeAction={
@@ -254,7 +255,7 @@ function QuestStop({
             ]}
           >
             <AppText
-              color={colors.primary}
+              color={colors.primaryBright}
               style={styles.acceptPillLabel}
               variant="captionStrong"
             >
@@ -271,7 +272,7 @@ function QuestStop({
 /** Check inside a done quest's half-size node. */
 const DONE_CHECK_SIZE = 12;
 /** Height of the ACCEPT pill; its hitSlop keeps the 44pt target. */
-const ROAD_ACTION_SIZE = 36;
+const ROAD_ACTION_SIZE = 29;
 
 /** Done quests listed on the finish card before the rest fold into "+N more". */
 const FINISH_CARD_QUEST_LIMIT = 3;
@@ -831,7 +832,7 @@ export default function MilestoneQuestsScreen() {
                 accessibilityLabel={
                   doneExpanded ? "Hide the done quests" : "Show the done quests"
                 }
-                icon={<CheckIcon color={colors.primaryBright} size={iconSizes.md} />}
+                icon={<CheckIcon color={colors.textSecondary} size={iconSizes.sm} />}
                 onPress={() => setDoneExpanded((current) => !current)}
                 title={`${doneQuests.length} ${
                   doneQuests.length === 1 ? "quest" : "quests"
@@ -897,14 +898,40 @@ export default function MilestoneQuestsScreen() {
             <RoadSpacer />
             <Animated.View layout={detailsLayout}>
               <RoadStop
-                caption={
-                  milestone?.status === "completed" ? "Completed" : undefined
-                }
                 icon={
-                  <MilestoneIcon color={colors.primaryBright} size={iconSizes.md} />
+                  <GemIcon
+                    fill={
+                      milestone?.status === "completed"
+                        ? withOpacity(colors.primary, 0.35)
+                        : colors.backgroundSoft
+                    }
+                  />
                 }
                 last
-                title="Milestone reached"
+                title={
+                  <>
+                    <AppText
+                      color={colors.textMuted}
+                      style={styles.milestoneEyebrow}
+                      variant="captionStrong"
+                    >
+                      {milestone?.status === "completed"
+                        ? "MILESTONE REACHED"
+                        : "NEXT MILESTONE"}
+                    </AppText>
+                    <AppText
+                      color={
+                        milestone?.status === "completed"
+                          ? colors.primaryBright
+                          : colors.textPrimary
+                      }
+                      numberOfLines={2}
+                      variant="pill"
+                    >
+                      {milestone?.title ?? ""}
+                    </AppText>
+                  </>
+                }
                 variant={
                   milestone?.status === "completed" ? "goalReached" : "goal"
                 }
@@ -1047,21 +1074,26 @@ export default function MilestoneQuestsScreen() {
 }
 
 const styles = StyleSheet.create({
+  /** "NEXT MILESTONE" over the milestone's name at the end of the road. */
+  milestoneEyebrow: {
+    fontSize: fontSizes.xxs,
+    lineHeight: lineHeights.xxs,
+  },
   /** Compact on the road; hitSlop on the pressable keeps the 44pt target. */
   acceptPill: {
     alignItems: "center",
-    backgroundColor: withOpacity(colors.primary, 0.1),
-    borderColor: colors.border,
+    backgroundColor: withOpacity(colors.primary, 0.18),
+    borderColor: colors.borderStrong,
     borderRadius: radius.round,
     borderWidth: 1,
     justifyContent: "center",
     minHeight: ROAD_ACTION_SIZE,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm + spacing.xs,
   },
   acceptPillLabel: {
-    fontSize: fontSizes.xs,
-    letterSpacing: 1.4,
-    lineHeight: lineHeights.xs,
+    fontSize: fontSizes.xxs,
+    letterSpacing: 1.2,
+    lineHeight: lineHeights.xxs,
   },
   completeButton: {
     marginTop: spacing.lg,
