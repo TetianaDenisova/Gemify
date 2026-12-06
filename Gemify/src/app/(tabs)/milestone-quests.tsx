@@ -6,7 +6,6 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import Svg, { Path } from "react-native-svg";
 
 import { CompletionCelebration } from "@/components/CompletionCelebration";
 import {
@@ -22,6 +21,12 @@ import {
   TextPromptModal,
   WEEKDAY_LABELS,
 } from "@/components/QuestActions";
+import {
+  QuestListMeta,
+  QuestListRow,
+  QuestSparkIcon,
+  questIconVariant,
+} from "@/components/QuestListRow";
 import {
   addTimelineMoment,
   completeMilestone,
@@ -142,81 +147,6 @@ function scheduleLabel(
   return `${dayLabel} · ${scheduledTimeLabel(timeBlocks, quest.scheduledTime)}`;
 }
 
-const QUEST_ICON_VARIANT_COUNT = 4;
-
-/** Ornamental spark for quest rows — four hand-drawn variants. */
-function QuestSparkIcon({
-  color = colors.primary,
-  variant,
-}: {
-  color?: string;
-  variant: number;
-}) {
-  const safeVariant =
-    ((variant % QUEST_ICON_VARIANT_COUNT) + QUEST_ICON_VARIANT_COUNT) %
-    QUEST_ICON_VARIANT_COUNT;
-
-  switch (safeVariant) {
-    case 0:
-      return (
-        <Svg height={30} viewBox="0 0 32 32" width={30}>
-          <Path
-            d="M16 3c1.9 7.1 5.9 11.1 13 13-7.1 1.9-11.1 5.9-13 13-1.9-7.1-5.9-11.1-13-13 7.1-1.9 11.1-5.9 13-13Z"
-            fill="none"
-            stroke={color}
-            strokeLinejoin="round"
-            strokeWidth={1.9}
-          />
-        </Svg>
-      );
-    case 1:
-      return (
-        <Svg height={30} viewBox="0 0 32 32" width={30}>
-          <Path
-            d="M15 6c1.6 6 4.7 9.1 10.5 10.5C19.7 17.9 16.6 21 15 27c-1.6-6-4.7-9.1-10.5-10.5C10.3 15.1 13.4 12 15 6Z"
-            fill="none"
-            stroke={color}
-            strokeLinejoin="round"
-            strokeWidth={1.9}
-          />
-          <Path
-            d="m25.5 3.5.9 2.5 2.6.9-2.6.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9.9-2.5Z"
-            fill={color}
-          />
-        </Svg>
-      );
-    case 2:
-      return (
-        <Svg height={30} viewBox="0 0 32 32" width={30}>
-          <Path
-            d="M16 4v6M16 22v6M4 16h6M22 16h6"
-            fill="none"
-            stroke={color}
-            strokeLinecap="round"
-            strokeWidth={1.9}
-          />
-          <Path
-            d="m16 10 6 6-6 6-6-6 6-6Z"
-            fill="none"
-            stroke={color}
-            strokeLinejoin="round"
-            strokeWidth={1.9}
-          />
-        </Svg>
-      );
-    default:
-      return (
-        <Svg height={30} viewBox="0 0 32 32" width={30}>
-          <Path
-            d="M16.5 5c2 6.4 5.2 9.6 11 11.5-5.8 1.9-9 5.1-11 11.5-2-6.4-5.2-9.6-11-11.5 5.8-1.9 9-5.1 11-11.5Z"
-            fill={color}
-          />
-          <Path d="m6 4 .7 2 2 .7-2 .7L6 9.4l-.7-2-2-.7 2-.7L6 4Z" fill={color} />
-        </Svg>
-      );
-  }
-}
-
 /** One facet of the milestone: icon · label · what the user wrote. */
 function MilestoneDetailRow({
   detail,
@@ -265,40 +195,30 @@ function QuestRow({
   quest: Quest;
   timeBlocks: readonly TimeBlockRecord[];
 }) {
-  // Stable pseudo-random pick so each quest keeps its spark across renders.
-  const iconVariant = (quest.id * 31 + 7) % QUEST_ICON_VARIANT_COUNT;
   const isAccepted = quest.isPlanned && !quest.isDone;
 
   return (
-    <View style={[styles.questItem, divided && styles.rowDivider]}>
-      {/* The trailing control is a sibling of the row pressable, not a child —
-          nested <button> elements are invalid HTML on web. */}
-      <View style={styles.questRow}>
-        <Pressable
-          accessibilityLabel={`Options for the quest ${quest.title}`}
-          accessibilityRole="button"
-          onPress={onOpenMenu}
-          style={({ pressed: isPressed }) => [
-            styles.questRowBody,
-            isPressed && pressed,
-          ]}
-        >
-          <QuestSparkIcon color={colors.primary} variant={iconVariant} />
-          <View style={styles.questCopy}>
-            <AppText numberOfLines={2} variant="actionTitle">
-              {quest.title}
-            </AppText>
-            {isAccepted ? (
-              <View style={styles.questScheduleRow}>
-                <CalendarIcon color={colors.primary} size={iconSizes.sm} />
-                <AppText color={colors.primary} variant="labelStrong">
-                  {scheduleLabel(quest, timeBlocks)}
-                </AppText>
-              </View>
-            ) : null}
-          </View>
-        </Pressable>
-        {quest.isDone ? (
+    <QuestListRow
+      accessibilityLabel={`Options for the quest ${quest.title}`}
+      divided={divided}
+      icon={
+        <QuestSparkIcon
+          color={colors.primary}
+          variant={questIconVariant(quest.id)}
+        />
+      }
+      meta={
+        isAccepted ? (
+          <QuestListMeta
+            icon={<CalendarIcon color={colors.primary} size={iconSizes.sm} />}
+            label={scheduleLabel(quest, timeBlocks)}
+          />
+        ) : null
+      }
+      onPress={onOpenMenu}
+      title={quest.title}
+      trailing={
+        quest.isDone ? (
           <Pressable
             accessibilityLabel="Mark the quest as not done"
             accessibilityRole="checkbox"
@@ -343,9 +263,9 @@ function QuestRow({
               ACCEPT
             </AppText>
           </Pressable>
-        )}
-      </View>
-    </View>
+        )
+      }
+    />
   );
 }
 
@@ -1322,13 +1242,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: spacing.xl + spacing.xs,
   },
-  questCopy: {
-    flex: 1,
-    minWidth: 0,
-  },
-  questItem: {
-    paddingVertical: spacing.md - spacing.xs,
-  },
   /** The one boxed surface on the screen — the eye lands on the quests. */
   questPanel: {
     backgroundColor: withOpacity(colors.background, 0.88),
@@ -1338,24 +1251,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     paddingBottom: spacing.sm,
     paddingHorizontal: spacing.md,
-  },
-  questRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.md,
-  },
-  questRowBody: {
-    alignItems: "center",
-    flex: 1,
-    flexDirection: "row",
-    gap: spacing.md,
-    minWidth: 0,
-  },
-  questScheduleRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.sm,
-    marginTop: spacing.xs,
   },
   /** Context that steps back while the finish card holds the stage. */
   receded: {

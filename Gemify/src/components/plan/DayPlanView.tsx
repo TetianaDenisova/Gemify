@@ -10,7 +10,11 @@ import {
   TextPromptModal,
 } from "@/components/QuestActions";
 import { QuestPickerSheet } from "@/components/QuestPickerSheet";
-import { DayPath, type DayPathBlock } from "@/components/plan/DayPath";
+import { DayBlockList } from "@/components/plan/DayBlockList";
+import type { DayBlock } from "@/components/plan/dayBlocks";
+import { DayFocusCard } from "@/components/plan/DayFocusCard";
+import { LeftBehind } from "@/components/plan/LeftBehind";
+import { questIconVariant } from "@/components/QuestListRow";
 import { PlanSettingsButton, type PlanMode } from "@/components/plan/PlanSettingsButton";
 import {
   deleteQuest,
@@ -24,6 +28,7 @@ import {
   type QuestWithBreadcrumb,
 } from "@/db";
 import { useDayHabits } from "@/hooks/useDayHabits";
+import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { OverdueQuestsModal } from "@/components/OverdueQuestsModal";
 import { currentBlockKey, useDayQuestBlocks } from "@/hooks/useDayQuestBlocks";
 import { useOverduePrompt } from "@/hooks/useOverduePrompt";
@@ -35,18 +40,19 @@ import {
   AppText,
   CalendarIcon,
   Card,
-  IconButton,
   PencilIcon,
   ProgressBar,
   SparkIcon,
   ScreenScaffold,
+  TabScreenHeader,
 } from "@/shared/components";
 import { colors } from "@/theme/colors";
-import { iconSizes, spacing } from "@/theme/theme";
+import { radius, spacing } from "@/theme/theme";
 import { addDays, toDateKey, todayKey } from "@/utils/dates";
 
-/** Width of the day-progress meter beside the title. */
-const PROGRESS_WIDTH = 132;
+/** Up to this many steps the day meter draws one segment per step. */
+const MAX_PROGRESS_SEGMENTS = 12;
+const PROGRESS_HEIGHT = 4;
 
 /** The quest a day-plan row points at, for the action sheet and its modals. */
 type DayQuestRef = { done: boolean; questId: number; title: string };
@@ -70,9 +76,10 @@ type DayPlanViewProps = {
 
 export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewProps) {
   const router = useRouter();
+  const { compact } = useLayoutSize();
 
-  // The block the user opened (null = all collapsed), remembered per day —
-  // until they choose, the day opens on its default block.
+  // The block the user brought into the focus card, remembered per day —
+  // until they choose, the day focuses its default block.
   const [openChoice, setOpenChoice] = useState<{
     date: string;
     key: string | null;
@@ -121,18 +128,17 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
 
   const today = new Date();
   const isToday = isSameDay(selectedDate, today);
-  const weekday = selectedDate.toLocaleDateString("en-US", { weekday: "long" });
-  const monthDay = selectedDate.toLocaleDateString("en-US", {
-    day: "numeric",
-    month: "short",
-  });
-  const headerEyebrow = isToday ? `${weekday} · ${monthDay}` : weekday;
-  const headerTitle = isToday ? "Today" : monthDay;
+  const headerTitle = isToday
+    ? "Today"
+    : selectedDate.toLocaleDateString("en-US", {
+        day: "numeric",
+        month: "short",
+      });
   // Quests on past days are rolled over on the next load, so adding to a day
   // that has passed would silently vanish — don't offer it.
   const isPastDay = dateKey < todayKey();
 
-  // Only today has a "now"; on it the trail is walked up to the current block.
+  // Only today has a "now"; blocks before it are behind the user.
   const nowKey = isToday ? currentBlockKey(blocks, today) : null;
   const nowTime = blocks.find((block) => block.key === nowKey)?.time;
   // "Anytime" habits (no block, or one that no longer exists) live in the
@@ -144,7 +150,7 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
       ? view.blockKey
       : flexibleKey;
 
-  const pathBlocks: DayPathBlock[] = blocks.map((block) => {
+  const pathBlocks: DayBlock[] = blocks.map((block) => {
     const timed = block.time !== "Flexible";
     return {
       icon: block.icon,
@@ -161,6 +167,7 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
         ...block.actions.map((action) => ({
           done: action.done,
           gainPercent: action.progressPercent,
+          iconVariant: questIconVariant(action.questId),
           key: `quest-${action.questId}`,
           kind: "quest" as const,
           onPress: () =>
@@ -206,8 +213,34 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
     pathBlocks.find((block) => block.items.length > 0)?.key ??
     pathBlocks[0]?.key ??
     null;
-  const openKey =
-    openChoice?.date === dateKey ? openChoice.key : defaultOpenKey;
+  const focusKey =
+    (openChoice?.date === dateKey ? openChoice.key : null) ?? defaultOpenKey;
+  const focusBlock = pathBlocks.find((block) => block.key === focusKey);
+
+  // Timed blocks in clock order, the flexible one last.
+  const ordered = [
+    ...pathBlocks.filter((block) => block.time !== null),
+    ...pathBlocks.filter((block) => block.time === null),
+  ];
+  const nextTimeAfter = (block: DayBlock): string | null => {
+    const time = block.time;
+    if (time === null) return null;
+    return (
+      ordered.find((other) => other.time !== null && other.time > time)
+        ?.time ?? null
+    );
+  };
+  // Today, the blocks the clock has moved past fold into "left behind";
+  // every other day lists all of its blocks.
+  const behindToday = (block: DayBlock) => isToday && block.passed;
+  const restBlocks = ordered.filter(
+    (block) => block.key !== focusKey && !behindToday(block),
+  );
+  const leftBehindItems = ordered
+    .filter((block) => block.key !== focusKey && behindToday(block))
+    .flatMap((block) =>
+      block.items.map((item) => ({ ...item, blockLabel: block.label })),
+    );
   const pickerBlock = blocks.find((block) => block.key === pickerBlockKey);
 
   // The header scores the whole day: every block's quests plus every habit
@@ -220,7 +253,7 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
     ? "Day complete"
     : dayTotal === 0
       ? "No steps yet"
-      : `${dayDone} of ${dayTotal} steps`;
+      : `${dayDone} of ${dayTotal} steps done`;
 
   // Opens the picker for one block, and that block with it, so the quests
   // added show up where the user is looking.
@@ -376,51 +409,71 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
   return (
     <View style={styles.screen}>
       <ScreenScaffold tabClearance topInset>
-        <View style={styles.topBar}>
-          <IconButton
-            accessibilityLabel="Open calendar"
-            icon={<CalendarIcon size={iconSizes.md} />}
-            onPress={() => setCalendarOpen(true)}
-          />
-          <PlanSettingsButton
-            mode="day"
-            onSelectMode={onSelectMode}
-            onTimeBlocksChanged={refresh}
-          />
-        </View>
+        <TabScreenHeader
+          leftAction={{
+            accessibilityLabel: "Open calendar",
+            icon: <CalendarIcon size={22} strokeWidth={1.7} />,
+            onPress: () => setCalendarOpen(true),
+          }}
+          rightSlot={
+            <PlanSettingsButton
+              mode="day"
+              onSelectMode={onSelectMode}
+              onTimeBlocksChanged={refresh}
+              size={compact ? "sm" : "md"}
+            />
+          }
+          title={headerTitle}
+        />
 
-        <View style={styles.titleRow}>
-          <View style={styles.titleCopy}>
-            <AppText numberOfLines={1} variant="eyebrow">
-              {headerEyebrow}
-            </AppText>
-            <AppText
-              accessibilityRole="header"
-              numberOfLines={1}
-              variant="screenTitle"
+        <View style={styles.progress}>
+          {dayTotal > 0 && dayTotal <= MAX_PROGRESS_SEGMENTS ? (
+            <View
+              accessibilityRole="progressbar"
+              accessibilityValue={{ max: dayTotal, min: 0, now: dayDone }}
+              style={styles.segments}
             >
-              {headerTitle}
-            </AppText>
-          </View>
-          <View style={styles.progress}>
-            <AppText
-              align="right"
-              color={dayComplete ? colors.primaryBright : colors.textSecondary}
-              variant="caption"
-            >
-              {progressLabel}
-            </AppText>
+              {dayItems.map((item, index) => (
+                <View
+                  key={item.key}
+                  style={[
+                    styles.segment,
+                    index < dayDone && styles.segmentDone,
+                  ]}
+                />
+              ))}
+            </View>
+          ) : (
             <ProgressBar
+              height={PROGRESS_HEIGHT}
               value={dayTotal === 0 ? 0 : (dayDone / dayTotal) * 100}
             />
-          </View>
+          )}
+          <AppText
+            color={dayComplete ? colors.primaryBright : colors.textSecondary}
+            variant="caption"
+          >
+            {progressLabel}
+          </AppText>
         </View>
 
-        <View style={styles.pathSection}>
-          {pathBlocks.length > 0 ? (
-            <DayPath
-              blocks={pathBlocks}
-              nowKey={nowKey}
+        {focusBlock ? (
+          <View style={styles.sections}>
+            <DayFocusCard
+              block={focusBlock}
+              isNow={focusBlock.key === nowKey}
+              nextTime={nextTimeAfter(focusBlock)}
+              onAddQuest={
+                isPastDay
+                  ? undefined
+                  : () => {
+                      void openQuestPicker(focusBlock.key);
+                    }
+              }
+            />
+            <DayBlockList
+              blocks={restBlocks}
+              heading={isToday ? "Rest of the day" : "Other blocks"}
               onAddQuest={
                 isPastDay
                   ? undefined
@@ -428,22 +481,19 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
                       void openQuestPicker(blockKey);
                     }
               }
-              onToggleBlock={(blockKey) =>
-                setOpenChoice({
-                  date: dateKey,
-                  key: blockKey === openKey ? null : blockKey,
-                })
+              onSelect={(blockKey) =>
+                setOpenChoice({ date: dateKey, key: blockKey })
               }
-              openKey={openKey}
             />
-          ) : loading ? null : (
-            <Card style={styles.emptyCard}>
-              <AppText align="center" variant="bodySmall">
-                No time blocks yet. Add them in the plan settings.
-              </AppText>
-            </Card>
-          )}
-        </View>
+            <LeftBehind key={dateKey} items={leftBehindItems} />
+          </View>
+        ) : loading ? null : (
+          <Card style={styles.emptyCard}>
+            <AppText align="center" variant="bodySmall">
+              No time blocks yet. Add them in the plan settings.
+            </AppText>
+          </Card>
+        )}
       </ScreenScaffold>
 
       <OverdueQuestsModal
@@ -632,34 +682,27 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     paddingVertical: spacing.lg,
   },
-  pathSection: {
-    borderTopColor: colors.divider,
-    borderTopWidth: 1,
-    marginTop: spacing.md,
-    paddingTop: spacing.md,
-  },
   progress: {
-    gap: spacing.sm,
-    paddingBottom: spacing.sm,
-    width: PROGRESS_WIDTH,
+    gap: spacing.sm - spacing.xs / 2,
   },
   screen: {
     flex: 1,
   },
-  titleCopy: {
+  segment: {
+    backgroundColor: colors.borderSoft,
+    borderRadius: radius.round,
     flex: 1,
+    height: PROGRESS_HEIGHT,
+  },
+  segmentDone: {
+    backgroundColor: colors.primary,
+  },
+  segments: {
+    flexDirection: "row",
     gap: spacing.xs,
-    minWidth: 0,
   },
-  titleRow: {
-    alignItems: "flex-end",
-    flexDirection: "row",
-    gap: spacing.md,
-    marginTop: spacing.md,
-  },
-  topBar: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
+  sections: {
+    gap: spacing.lg,
+    marginTop: spacing.lg,
   },
 });

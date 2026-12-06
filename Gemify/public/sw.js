@@ -1,5 +1,5 @@
 // Offline shell for the installed web app. Bump CACHE to retire old assets.
-const CACHE = "gemify-v2";
+const CACHE = "gemify-v3";
 const PRECACHE = [
   "/",
   "/manifest.json",
@@ -52,6 +52,9 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
+
+  // Metro bundles keep one URL across builds; never answer them from cache.
+  if (new URL(request.url).pathname.endsWith(".bundle")) return;
 
   // Everything else is content-hashed, so a cache hit is always correct.
   event.respondWith(

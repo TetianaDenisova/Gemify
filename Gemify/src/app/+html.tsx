@@ -65,10 +65,37 @@ body,
 }
 `;
 
-const registerServiceWorker = `
+// The offline service worker belongs to the exported web app only. Under the
+// dev server it would serve a stale cached bundle (Metro's bundle URL does not
+// change between edits), so there it is torn down instead — including one an
+// earlier dev session already registered.
+const registerServiceWorker =
+  process.env.NODE_ENV === "production"
+    ? `
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('/sw.js').catch(function () {});
+  });
+}
+`
+    : `
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then(function (registrations) {
+    if (registrations.length === 0) return;
+    Promise.all(registrations.map(function (r) { return r.unregister(); }))
+      .then(function () {
+        return window.caches
+          ? caches.keys().then(function (keys) {
+              return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+            })
+          : null;
+      })
+      .then(function () {
+        // Reload only when the worker served this very page (its bundle may
+        // be stale); a needless reload races the database worker for its
+        // exclusive OPFS file handle.
+        if (navigator.serviceWorker.controller) window.location.reload();
+      });
   });
 }
 `;
