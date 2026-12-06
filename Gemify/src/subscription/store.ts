@@ -1,12 +1,15 @@
 import { AppState, Platform } from "react-native";
 
 import * as billing from "./billing";
-import { PREMIUM_TEST_MODE } from "./config";
+import { PREMIUM_FOR_ALL, PREMIUM_TEST_MODE } from "./config";
+
+/** Billing is never touched when Premium is handed out without a purchase. */
+const NO_BILLING = PREMIUM_FOR_ALL || PREMIUM_TEST_MODE;
 
 export type SubscriptionState = {
   ready: boolean;
   premium: boolean;
-  source: "basic" | "apple" | "test";
+  source: "basic" | "apple" | "test" | "included";
   busy: boolean;
   price: string | null;
   expiresAt: number | null;
@@ -15,9 +18,9 @@ export type SubscriptionState = {
 };
 
 let state: SubscriptionState = {
-  ready: PREMIUM_TEST_MODE || Platform.OS !== "ios",
-  premium: PREMIUM_TEST_MODE,
-  source: PREMIUM_TEST_MODE ? "test" : "basic",
+  ready: NO_BILLING || Platform.OS !== "ios",
+  premium: NO_BILLING,
+  source: PREMIUM_FOR_ALL ? "included" : PREMIUM_TEST_MODE ? "test" : "basic",
   busy: false,
   price: null,
   expiresAt: null,
@@ -57,7 +60,7 @@ async function refreshStatus() {
 }
 
 export function initializeSubscription(): Promise<void> {
-  if (PREMIUM_TEST_MODE || Platform.OS !== "ios") return Promise.resolve();
+  if (NO_BILLING || Platform.OS !== "ios") return Promise.resolve();
   if (!initialization) {
     initialization = (async () => {
       await billing.connectBilling({
@@ -80,7 +83,7 @@ export function initializeSubscription(): Promise<void> {
 }
 
 export async function refreshSubscription(): Promise<void> {
-  if (PREMIUM_TEST_MODE || Platform.OS !== "ios") return;
+  if (NO_BILLING || Platform.OS !== "ios") return;
   await initializeSubscription();
   if (!initialization) return;
   try {
@@ -108,7 +111,7 @@ export function setTestPremium(premium: boolean) {
 }
 
 export async function upgradeSubscription() {
-  if (state.busy) return;
+  if (state.busy || PREMIUM_FOR_ALL) return;
   if (PREMIUM_TEST_MODE) { setTestPremium(true); return; }
   update({ busy: true, error: null });
   try {
@@ -124,7 +127,7 @@ export async function upgradeSubscription() {
 
 export async function restoreSubscription(): Promise<boolean> {
   if (state.busy) return state.premium;
-  if (PREMIUM_TEST_MODE) return state.premium;
+  if (NO_BILLING) return state.premium;
   update({ busy: true, error: null });
   try {
     await initializeSubscription();
@@ -138,7 +141,7 @@ export async function restoreSubscription(): Promise<boolean> {
 }
 
 export async function manageSubscription() {
-  if (PREMIUM_TEST_MODE) return;
+  if (NO_BILLING) return;
   await billing.managePremium();
   await refreshSubscription();
 }
