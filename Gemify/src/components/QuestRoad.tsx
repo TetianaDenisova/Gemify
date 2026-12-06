@@ -1,0 +1,239 @@
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+
+import { AppText } from "@/shared/components";
+import { colors } from "@/theme/colors";
+import {
+  layout,
+  pressed,
+  radius,
+  spacing,
+  withOpacity,
+} from "@/theme/theme";
+
+const NODE_SIZE = 44;
+const DOT_SIZE = 3;
+/** Dots in each connector; they spread over whatever height the stop has. */
+const CONNECTOR_DOTS = 5;
+
+/**
+ * Look of a stop's round node:
+ * - `quest`: an open quest (violet) · `accepted`: scheduled (gold ring)
+ * - `done`: checked off (gold fill) · `add`: dashed "add a stop"
+ * - `goal`: the milestone at the end of the road · `goalReached`: it is closed
+ */
+export type RoadNodeVariant =
+  | "quest"
+  | "accepted"
+  | "done"
+  | "add"
+  | "goal"
+  | "goalReached";
+
+export type RoadStopProps = {
+  /** Label of the stop's body, which opens it. */
+  accessibilityLabel?: string;
+  /** Line under the title. */
+  caption?: ReactNode;
+  /** What sits inside the round node. */
+  icon: ReactNode;
+  /** The last stop draws no connector below its node. */
+  last?: boolean;
+  onPress?: () => void;
+  /** Strike a `done` stop's title through (default); off for summaries. */
+  strikeTitle?: boolean;
+  /** Title copy, or a custom title element. */
+  title: ReactNode;
+  /** Control at the end of the stop (ACCEPT pill, tag, check). */
+  trailing?: ReactNode;
+  variant: RoadNodeVariant;
+};
+
+/** Short dotted segment joining one node to the next. */
+function Connector() {
+  return (
+    <View style={styles.connector}>
+      {Array.from({ length: CONNECTOR_DOTS }, (_, index) => (
+        <View key={index} style={styles.dot} />
+      ))}
+    </View>
+  );
+}
+
+/**
+ * One stop on the milestone's road: a round node on a dotted line, the stop's
+ * title and caption, and an optional control at the end.
+ */
+export function RoadStop({
+  accessibilityLabel,
+  caption,
+  icon,
+  last = false,
+  onPress,
+  strikeTitle = true,
+  title,
+  trailing,
+  variant,
+}: RoadStopProps) {
+  const body = (
+    <>
+      <View style={[styles.node, nodeStyles[variant]]}>{icon}</View>
+      <View style={styles.copy}>
+        {typeof title === "string" ? (
+          <AppText
+            color={titleColor[variant]}
+            numberOfLines={2}
+            style={variant === "done" && strikeTitle && styles.titleDone}
+            variant={variant === "goal" || variant === "goalReached" ? "pill" : "actionTitle"}
+          >
+            {title}
+          </AppText>
+        ) : (
+          title
+        )}
+        {typeof caption === "string" ? (
+          <AppText color={colors.textMuted} numberOfLines={1} variant="caption">
+            {caption}
+          </AppText>
+        ) : (
+          caption
+        )}
+      </View>
+    </>
+  );
+
+  return (
+    <View style={styles.stop}>
+      {last ? null : (
+        <View pointerEvents="none" style={styles.rail}>
+          <Connector />
+        </View>
+      )}
+      <View style={[styles.row, !last && styles.rowSpaced]}>
+        {/* The trailing control is a sibling of the body pressable — nested
+            <button> elements are invalid HTML on web. */}
+        {onPress ? (
+          <Pressable
+            accessibilityLabel={accessibilityLabel}
+            accessibilityRole="button"
+            onPress={onPress}
+            style={({ pressed: isPressed }) => [
+              styles.body,
+              isPressed && pressed,
+            ]}
+          >
+            {body}
+          </Pressable>
+        ) : (
+          <View style={styles.body}>{body}</View>
+        )}
+        {trailing}
+      </View>
+    </View>
+  );
+}
+
+/** The road itself: stops stacked top to bottom on one dotted line. */
+export function QuestRoad({ children }: { children: ReactNode }) {
+  return <View style={styles.road}>{children}</View>;
+}
+
+const titleColor: Record<RoadNodeVariant, string> = {
+  accepted: colors.textPrimary,
+  add: colors.primary,
+  done: colors.textSecondary,
+  goal: colors.textSecondary,
+  goalReached: colors.primaryBright,
+  quest: colors.textPrimary,
+};
+
+const nodeStyles = StyleSheet.create({
+  accepted: {
+    backgroundColor: withOpacity(colors.primary, 0.12),
+    borderColor: colors.primary,
+  },
+  add: {
+    backgroundColor: colors.background,
+    borderColor: withOpacity(colors.primary, 0.5),
+    borderStyle: "dashed",
+  },
+  done: {
+    backgroundColor: withOpacity(colors.primary, 0.22),
+    borderColor: colors.primary,
+  },
+  goal: {
+    backgroundColor: withOpacity(colors.primary, 0.08),
+    borderColor: withOpacity(colors.primaryBright, 0.45),
+  },
+  goalReached: {
+    backgroundColor: withOpacity(colors.primary, 0.28),
+    borderColor: colors.primaryBright,
+  },
+  quest: {
+    backgroundColor: withOpacity(colors.accentViolet, 0.14),
+    borderColor: colors.accentViolet,
+  },
+});
+
+const styles = StyleSheet.create({
+  road: {
+    marginTop: spacing.md,
+  },
+  stop: {
+    position: "relative",
+  },
+  /** Runs from under this node down to the top of the next one. */
+  rail: {
+    alignItems: "center",
+    bottom: 0,
+    left: 0,
+    paddingBottom: spacing.xs,
+    paddingTop: NODE_SIZE + spacing.xs,
+    position: "absolute",
+    top: 0,
+    width: NODE_SIZE,
+  },
+  connector: {
+    alignItems: "center",
+    flex: 1,
+    justifyContent: "space-evenly",
+  },
+  dot: {
+    backgroundColor: withOpacity(colors.primary, 0.5),
+    borderRadius: radius.round,
+    height: DOT_SIZE,
+    width: DOT_SIZE,
+  },
+  row: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.md,
+  },
+  rowSpaced: {
+    paddingBottom: spacing.lg,
+  },
+  body: {
+    alignItems: "center",
+    flex: 1,
+    flexDirection: "row",
+    gap: spacing.md,
+    minHeight: layout.minTouchTarget,
+    minWidth: 0,
+  },
+  node: {
+    alignItems: "center",
+    borderRadius: radius.round,
+    borderWidth: 1.5,
+    height: NODE_SIZE,
+    justifyContent: "center",
+    width: NODE_SIZE,
+  },
+  copy: {
+    flex: 1,
+    gap: spacing.xs / 2,
+    minWidth: 0,
+  },
+  titleDone: {
+    textDecorationLine: "line-through",
+  },
+});
