@@ -64,6 +64,8 @@ import {
   type JourneyPageConfig,
 } from "@/data/journeyPageConfig";
 import {
+  addTimelineMoment,
+  completeMilestone,
   createQuest,
   deleteDream,
   deleteMilestone,
@@ -99,6 +101,7 @@ import {
 } from "@/shared/components";
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { colors } from "@/theme/colors";
+import { toDateKey } from "@/utils/dates";
 import {
   deleteMemoryPhotos,
   persistMemoryPhoto,
@@ -1515,6 +1518,7 @@ export function GoalJourneyMapScreen() {
   const fogCardKey = fog ? `${fog.dreamId}:${fog.level}` : "";
   const [fogSheetVisible, setFogSheetVisible] = useState(false);
   const [fogQuests, setFogQuests] = useState<Quest[]>([]);
+  const [fogDoneCount, setFogDoneCount] = useState(0);
   const [fogAcceptQuest, setFogAcceptQuest] = useState<Quest | null>(null);
   const [fogNewQuestVisible, setFogNewQuestVisible] = useState(false);
 
@@ -1535,6 +1539,7 @@ export function GoalJourneyMapScreen() {
     try {
       const quests = await getQuests(fogMilestone.id);
       setFogQuests(quests.filter((quest) => !quest.isDone));
+      setFogDoneCount(quests.filter((quest) => quest.isDone).length);
       setFogSheetVisible(true);
     } catch (cause) {
       console.error("Failed to load the milestone's quests", cause);
@@ -1554,6 +1559,25 @@ export function GoalJourneyMapScreen() {
       await openFogQuests();
     } catch (cause) {
       console.error("Failed to accept the quest", cause);
+    }
+  };
+
+  // With no open quests left, the sheet offers to finish the milestone; the
+  // map reloads and the fog moves on to the next one.
+  const handleFogCompleteMilestone = async () => {
+    setFogSheetVisible(false);
+    if (!fogMilestone) return;
+    try {
+      await completeMilestone(fogMilestone.id);
+      await addTimelineMoment({
+        dreamId: fogMilestone.dreamId,
+        iconKey: "milestoneCompleted",
+        label: fogMilestone.title,
+        occurredOn: toDateKey(new Date()),
+      });
+      await loadJourney();
+    } catch (cause) {
+      console.error("Failed to complete the milestone", cause);
     }
   };
 
@@ -1925,6 +1949,7 @@ export function GoalJourneyMapScreen() {
 
       {showFog && fog && fogCardHiddenFor !== fogCardKey ? (
         <JourneyFogCard
+          compact={fogSheetVisible}
           idleDays={fog.idleDays}
           key={fogCardKey}
           level={fog.level}
@@ -2026,12 +2051,14 @@ export function GoalJourneyMapScreen() {
       />
 
       <FogQuestSheet
+        doneCount={fogDoneCount}
         milestoneTitle={fogMilestone?.title ?? ""}
         onAccept={(quest) => {
           setFogSheetVisible(false);
           setFogAcceptQuest(quest);
         }}
         onClose={() => setFogSheetVisible(false)}
+        onCompleteMilestone={handleFogCompleteMilestone}
         onCreate={() => {
           setFogSheetVisible(false);
           setFogNewQuestVisible(true);

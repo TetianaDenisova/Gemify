@@ -30,6 +30,7 @@ import {
 /** "The fog has lifted" leaves by itself after this long. */
 const CLEARED_AUTO_HIDE_MS = 6000;
 const ICON_BADGE_SIZE = 40;
+const PILL_BADGE_SIZE = 26;
 const GAUGE_SEGMENT_WIDTH = 14;
 const GAUGE_HEIGHT = 4;
 const DROP_DISTANCE = 16;
@@ -52,6 +53,11 @@ const exiting = new Keyframe({
 }).duration(400);
 
 export type JourneyFogCardProps = {
+  /**
+   * Shrinks the card to a one-line pill — used while the quest sheet is open,
+   * so the card's call to action doesn't repeat the sheet's.
+   */
+  compact?: boolean;
   idleDays: number | null;
   level: FogLevel;
   /** Set while the fog is lifting: the card reports the step instead. */
@@ -122,6 +128,7 @@ function FogGauge({ level, lifting }: { level: FogLevel; lifting: boolean }) {
  * one step that thins it, or — right after a step — that it has lifted.
  */
 export function JourneyFogCard({
+  compact = false,
   idleDays,
   level,
   liftedFrom,
@@ -146,11 +153,43 @@ export function JourneyFogCard({
   const showIdle =
     !lifting && idleDays !== null && idleDays >= FOG_LIGHT_AFTER_DAYS;
 
+  const top = insets.top + headerHeight + spacing.sm;
+
+  if (compact) {
+    return (
+      <View pointerEvents="none" style={[styles.wrap, { top }]}>
+        <View style={[styles.pill, lifting && styles.cardLifting]}>
+          <View
+            style={[
+              styles.pillBadge,
+              { backgroundColor: withOpacity(accent, 0.14) },
+            ]}
+          >
+            {lifting ? (
+              <CheckIcon color={colors.primary} size={iconSizes.sm - spacing.xs} />
+            ) : (
+              <FogIcon color={colors.fogWisp} size={iconSizes.sm - spacing.xs} />
+            )}
+          </View>
+          <AppText color={accent} variant="captionStrong">
+            {eyebrow.toUpperCase()}
+          </AppText>
+          <FogGauge level={level} lifting={lifting} />
+          {showIdle ? (
+            <AppText color={colors.textSecondary} numberOfLines={1} variant="caption">
+              {`${plural(idleDays ?? 0, "day")} without a step`}
+            </AppText>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
   return (
     <Animated.View
       entering={entering}
       exiting={exiting}
-      style={[styles.wrap, { top: insets.top + headerHeight + spacing.sm }]}
+      style={[styles.wrap, { top }]}
     >
       <View
         accessibilityLiveRegion="polite"
@@ -251,6 +290,26 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     width: "100%",
     ...shadows.softDark,
+  },
+  pill: {
+    alignItems: "center",
+    backgroundColor: withOpacity(colors.background, 0.88),
+    borderColor: withOpacity(colors.fogWisp, 0.22),
+    borderRadius: radius.round,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.sm,
+    maxWidth: "100%",
+    paddingLeft: spacing.sm,
+    paddingRight: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  pillBadge: {
+    alignItems: "center",
+    borderRadius: radius.round,
+    height: PILL_BADGE_SIZE,
+    justifyContent: "center",
+    width: PILL_BADGE_SIZE,
   },
   cardLifting: {
     borderColor: withOpacity(colors.primary, 0.4),
