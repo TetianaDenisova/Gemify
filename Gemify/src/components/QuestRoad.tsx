@@ -12,9 +12,14 @@ import {
 } from "@/theme/theme";
 
 const NODE_SIZE = 44;
+/** A small stop's node — half the size, on the same line. */
+const SMALL_NODE_SIZE = NODE_SIZE / 2;
 const DOT_SIZE = 3;
 /** Dots in each connector; they spread over whatever height the stop has. */
 const CONNECTOR_DOTS = 5;
+/** Enough dots for any screen; the spacer clips what it doesn't need. */
+const SPACER_DOTS = 80;
+const SPACER_DOT_GAP = 7;
 
 /**
  * Look of a stop's round node:
@@ -39,6 +44,8 @@ export type RoadStopProps = {
   icon: ReactNode;
   /** The last stop draws no connector below its node. */
   last?: boolean;
+  /** Half-size node, for stops that step back (e.g. checked-off quests). */
+  small?: boolean;
   onPress?: () => void;
   /** Strike a `done` stop's title through (default); off for summaries. */
   strikeTitle?: boolean;
@@ -70,6 +77,7 @@ export function RoadStop({
   icon,
   last = false,
   onPress,
+  small = false,
   strikeTitle = true,
   title,
   trailing,
@@ -77,7 +85,18 @@ export function RoadStop({
 }: RoadStopProps) {
   const body = (
     <>
-      <View style={[styles.node, nodeStyles[variant]]}>{icon}</View>
+      {/* A fixed-width slot keeps smaller nodes centred on the road. */}
+      <View style={styles.nodeSlot}>
+        <View
+          style={[
+            styles.node,
+            small && styles.nodeSmall,
+            nodeStyles[variant],
+          ]}
+        >
+          {icon}
+        </View>
+      </View>
       <View style={styles.copy}>
         {typeof title === "string" ? (
           <AppText
@@ -138,6 +157,23 @@ export function QuestRoad({ children }: { children: ReactNode }) {
   return <View style={styles.road}>{children}</View>;
 }
 
+/**
+ * Stretch of empty road that takes up the leftover height, so the stop after
+ * it (the milestone) sits at the bottom of the screen. Its dots keep a fixed
+ * rhythm and are clipped, however long it gets.
+ */
+export function RoadSpacer() {
+  return (
+    <View pointerEvents="none" style={styles.spacer}>
+      <View style={styles.spacerRail}>
+        {Array.from({ length: SPACER_DOTS }, (_, index) => (
+          <View key={index} style={styles.dot} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 const titleColor: Record<RoadNodeVariant, string> = {
   accepted: colors.textPrimary,
   add: colors.primary,
@@ -177,7 +213,28 @@ const nodeStyles = StyleSheet.create({
 
 const styles = StyleSheet.create({
   road: {
+    flexGrow: 1,
     marginTop: spacing.md,
+  },
+  /**
+   * Sized only by the free height (basis 0); the dots are laid over it
+   * absolutely, so they never make the spacer taller than the room it has.
+   */
+  spacer: {
+    flexBasis: 0,
+    flexGrow: 1,
+    minHeight: spacing.lg,
+    overflow: "hidden",
+  },
+  spacerRail: {
+    alignItems: "center",
+    bottom: 0,
+    gap: SPACER_DOT_GAP,
+    left: 0,
+    paddingBottom: spacing.xs,
+    position: "absolute",
+    top: 0,
+    width: NODE_SIZE,
   },
   stop: {
     position: "relative",
@@ -220,6 +277,10 @@ const styles = StyleSheet.create({
     minHeight: layout.minTouchTarget,
     minWidth: 0,
   },
+  nodeSlot: {
+    alignItems: "center",
+    width: NODE_SIZE,
+  },
   node: {
     alignItems: "center",
     borderRadius: radius.round,
@@ -227,6 +288,10 @@ const styles = StyleSheet.create({
     height: NODE_SIZE,
     justifyContent: "center",
     width: NODE_SIZE,
+  },
+  nodeSmall: {
+    height: SMALL_NODE_SIZE,
+    width: SMALL_NODE_SIZE,
   },
   copy: {
     flex: 1,

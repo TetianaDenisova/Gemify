@@ -17,7 +17,7 @@ import Animated, {
 
 import { CompletionCelebration } from "@/components/CompletionCelebration";
 import { MilestoneChoiceTile } from "@/components/MilestoneChoiceTile";
-import { QuestRoad, RoadStop } from "@/components/QuestRoad";
+import { QuestRoad, RoadSpacer, RoadStop } from "@/components/QuestRoad";
 import {
   MILESTONE_DETAIL_FIELDS,
   MilestoneDetailIcon,
@@ -60,6 +60,7 @@ import {
   BulbIcon,
   CalendarIcon,
   CheckIcon,
+  Checkbox,
   ChevronIcon,
   MilestoneIcon,
   PlusIcon,
@@ -179,21 +180,22 @@ function MilestoneDetailRow({
 
 /**
  * One quest as a stop on the milestone's road. A fresh quest is violet with
- * an ACCEPT pill (opens the accept modal); an accepted one turns gold,
- * captions its schedule ("Today · After work") and shows an ACCEPTED tag; a
+ * an ACCEPT pill (opens the accept modal);
+ * an accepted one turns gold,
+ * captions its schedule ("Today · After work") and offers a check circle; a
  * done one is checked off (undo lives in its action sheet). Tapping the stop
  * body opens the action sheet.
  */
 function QuestStop({
-  isNext,
   onAccept,
+  onComplete,
   onOpenMenu,
   quest,
   timeBlocks,
 }: {
-  /** The first open quest — the road's next step. */
-  isNext: boolean;
   onAccept: () => void;
+  /** Checks a scheduled quest off from its stop. */
+  onComplete: () => void;
   onOpenMenu: () => void;
   quest: Quest;
   timeBlocks: readonly TimeBlockRecord[];
@@ -205,8 +207,9 @@ function QuestStop({
     return (
       <RoadStop
         accessibilityLabel={accessibilityLabel}
-        icon={<CheckIcon color={colors.primaryBright} size={iconSizes.md} />}
+        icon={<CheckIcon color={colors.primaryBright} size={DONE_CHECK_SIZE} />}
         onPress={onOpenMenu}
+        small
         title={quest.title}
         variant="done"
       />
@@ -222,8 +225,6 @@ function QuestStop({
             icon={<CalendarIcon color={colors.primary} size={iconSizes.sm} />}
             label={scheduleLabel(quest, timeBlocks)}
           />
-        ) : isNext ? (
-          "Next step on the road"
         ) : undefined
       }
       icon={
@@ -236,21 +237,21 @@ function QuestStop({
       title={quest.title}
       trailing={
         isAccepted ? (
-          <View style={styles.acceptedTag}>
-            <CheckIcon color={colors.primarySoft} size={ACCEPTED_ICON_SIZE} />
-            <AppText
-              color={colors.primarySoft}
-              style={styles.acceptPillLabel}
-              variant="captionStrong"
-            >
-              ACCEPTED
-            </AppText>
-          </View>
+          // Scheduled: the next move is doing it, so the stop offers the
+          // check straight away.
+          <Checkbox
+            accessibilityLabel={`Mark ${quest.title} as done`}
+            appearance="glow"
+            checked={false}
+            onPress={onComplete}
+            shape="circle"
+            size={ROAD_ACTION_SIZE}
+          />
         ) : (
           <Pressable
             accessibilityLabel={`Accept the quest ${quest.title}`}
             accessibilityRole="button"
-            hitSlop={8}
+            hitSlop={(layout.minTouchTarget - ROAD_ACTION_SIZE) / 2}
             onPress={onAccept}
             style={({ pressed: isPressed }) => [
               styles.acceptPill,
@@ -272,10 +273,10 @@ function QuestStop({
   );
 }
 
-/** Height of the road's ACCEPT pill; with its hitSlop it still meets 44pt. */
-const ACCEPT_PILL_HEIGHT = 36;
-/** Check in front of the ACCEPTED tag — sized to its caps. */
-const ACCEPTED_ICON_SIZE = 14;
+/** Check inside a done quest's half-size node. */
+const DONE_CHECK_SIZE = 12;
+/** Height of a quest stop's action (ACCEPT pill, check circle); hitSlop keeps 44pt. */
+const ROAD_ACTION_SIZE = 36;
 
 /** Done quests listed on the finish card before the rest fold into "+N more". */
 const FINISH_CARD_QUEST_LIMIT = 3;
@@ -701,7 +702,7 @@ export default function MilestoneQuestsScreen() {
   return (
     <ScreenScaffold
       backgroundImage={JOURNEY_MAP_SOURCE}
-      contentStyle={readyToFinish ? styles.finishPage : undefined}
+      contentStyle={styles.growPage}
       overlayGradient={gradients.mapScrim}
       tabClearance
       topInset
@@ -862,8 +863,8 @@ export default function MilestoneQuestsScreen() {
                     layout={detailsLayout}
                   >
                     <QuestStop
-                      isNext={false}
                       onAccept={() => setAcceptQuest(quest)}
+                      onComplete={() => handleToggleQuest(quest)}
                       onOpenMenu={() => setMenuQuest(quest)}
                       quest={quest}
                       timeBlocks={timeBlocks}
@@ -872,11 +873,11 @@ export default function MilestoneQuestsScreen() {
                 ))
               : null}
 
-            {activeQuests.map((quest, index) => (
+            {activeQuests.map((quest) => (
               <Animated.View key={quest.id} layout={detailsLayout}>
                 <QuestStop
-                  isNext={index === 0}
                   onAccept={() => setAcceptQuest(quest)}
+                  onComplete={() => handleToggleQuest(quest)}
                   onOpenMenu={() => setMenuQuest(quest)}
                   quest={quest}
                   timeBlocks={timeBlocks}
@@ -894,16 +895,15 @@ export default function MilestoneQuestsScreen() {
               />
             </Animated.View>
 
+            {/* The milestone closes the road. The spacer takes any leftover
+                height, so the milestone rests at the bottom of the screen
+                when there is room and is simply pushed further down (into
+                the scroll) when the list is long. */}
+            <RoadSpacer />
             <Animated.View layout={detailsLayout}>
               <RoadStop
                 caption={
-                  milestone?.status === "completed"
-                    ? "Completed"
-                    : activeQuests.length > 0
-                      ? `${activeQuests.length} ${
-                          activeQuests.length === 1 ? "quest" : "quests"
-                        } to go`
-                      : "Complete every quest to get here"
+                  milestone?.status === "completed" ? "Completed" : undefined
                 }
                 icon={
                   <MilestoneIcon color={colors.primaryBright} size={iconSizes.md} />
@@ -1052,11 +1052,6 @@ export default function MilestoneQuestsScreen() {
 }
 
 const styles = StyleSheet.create({
-  acceptedTag: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.xs,
-  },
   /** Compact on the road; hitSlop on the pressable keeps the 44pt target. */
   acceptPill: {
     alignItems: "center",
@@ -1065,7 +1060,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.round,
     borderWidth: 1,
     justifyContent: "center",
-    minHeight: ACCEPT_PILL_HEIGHT,
+    minHeight: ROAD_ACTION_SIZE,
     paddingHorizontal: spacing.md,
   },
   acceptPillLabel: {
@@ -1168,7 +1163,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingBottom: spacing.lg,
   },
-  finishPage: {
+  /** Lets the content fill the screen: the finish page centres in it and
+   *  the road stretches so the milestone sits at the bottom. */
+  growPage: {
     flexGrow: 1,
   },
   finishQuestRow: {
