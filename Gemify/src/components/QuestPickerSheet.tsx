@@ -3,78 +3,83 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { type QuestWithBreadcrumb } from "@/db";
 import {
+  AppButton,
   AppModal,
   AppText,
+  CheckIcon,
   ChevronIcon,
   CloseIcon,
   DreamIcon,
-  MilestoneIcon,
   PlusIcon,
-  SparkIcon,
 } from "@/shared/components";
-import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { colors } from "@/theme/colors";
-import { iconSizes, pressed, radius, shadowStyle, spacing } from "@/theme/theme";
+import {
+  iconSizes,
+  pressed,
+  radius,
+  spacing,
+  withOpacity,
+} from "@/theme/theme";
 
 type QuestGroup = {
   dreamTitle: string;
-  milestones: { milestoneTitle: string; quests: QuestWithBreadcrumb[] }[];
+  quests: QuestWithBreadcrumb[];
 };
 
-/** Dream → milestone → quests, in the order the repository returns them. */
+/** Dream → quests, in the order the repository returns them. */
 function groupQuests(quests: QuestWithBreadcrumb[]): QuestGroup[] {
-  const groups: QuestGroup[] = [];
+  const groups = new Map<string, QuestGroup>();
   for (const quest of quests) {
-    let group = groups.find((entry) => entry.dreamTitle === quest.dreamTitle);
+    let group = groups.get(quest.dreamTitle);
     if (!group) {
-      group = { dreamTitle: quest.dreamTitle, milestones: [] };
-      groups.push(group);
+      group = { dreamTitle: quest.dreamTitle, quests: [] };
+      groups.set(quest.dreamTitle, group);
     }
-    let milestone = group.milestones.find(
-      (entry) => entry.milestoneTitle === quest.milestoneTitle,
-    );
-    if (!milestone) {
-      milestone = { milestoneTitle: quest.milestoneTitle, quests: [] };
-      group.milestones.push(milestone);
-    }
-    milestone.quests.push(quest);
+    group.quests.push(quest);
   }
-  return groups;
+  return [...groups.values()];
 }
 
 type QuestPickerSheetProps = {
+  /**
+   * Quests already added while the sheet is open. They stay in the list,
+   * dimmed with an "Added" pill, so the user sees what they just did. Hosts
+   * that keep the sheet open after "+" pass this; the others leave it out.
+   */
+  addedIds?: ReadonlySet<number>;
   onAdd: (quest: QuestWithBreadcrumb) => void;
   onClose: () => void;
+  /** Tapping "Added" takes the quest back out. Without it the pill is inert. */
+  onUndo?: (quest: QuestWithBreadcrumb) => void;
   quests: QuestWithBreadcrumb[];
-  /** Copy under the title, e.g. "Pick quests you want to add to this day." */
-  subtitle: string;
-  /** Violet-highlighted name of what quests are added to (block or day). */
+  /** Name of what quests are added to (block or day). */
   targetLabel: string;
-  /** Optional gold time row under the title (e.g. the block's time). */
+  /** Optional gold time next to the target (e.g. the block's time). */
   time?: string | null;
   visible: boolean;
 };
 
 /**
- * "Add quests" sheet: every quest not yet accepted, grouped by dream with the
- * milestone as a sub-header. "ADD" hands the quest to the host screen, which
- * schedules it into its own target (a time block or a day).
+ * "Add quests" sheet: a flat list of quests not yet accepted, under one
+ * collapsible header per dream; the milestone is a caption under each quest.
+ * "+" hands the quest to the host screen, which schedules it into its own
+ * target (a time block or a day).
  */
 export function QuestPickerSheet({
+  addedIds,
   onAdd,
   onClose,
+  onUndo,
   quests,
-  subtitle,
   targetLabel,
   time,
   visible,
 }: QuestPickerSheetProps) {
-  const { phone } = useLayoutSize();
   const [collapsedDreams, setCollapsedDreams] = useState<Set<string>>(
     () => new Set(),
   );
-  // Regrouping is O(n²) — don't redo it on collapse/expand toggles.
   const groups = useMemo(() => groupQuests(quests), [quests]);
+  const addedCount = addedIds?.size ?? 0;
 
   const toggleDream = (dreamTitle: string) => {
     setCollapsedDreams((current) => {
@@ -87,126 +92,147 @@ export function QuestPickerSheet({
 
   return (
     <AppModal maxWidth={720} onClose={onClose} variant="sheet" visible={visible}>
-      <Pressable
-        accessibilityLabel="Close"
-        accessibilityRole="button"
-        hitSlop={8}
-        onPress={onClose}
-        style={({ pressed: isPressed }) => [
-          styles.pickerClose,
-          isPressed && pressed,
-        ]}
-      >
-        <CloseIcon color={colors.textSecondary} size={iconSizes.sm} />
-      </Pressable>
-
-      <AppText align="center" variant="titleSm">
-        Add to{" "}
-        <AppText color={colors.accentViolet} variant="titleSm">
-          {targetLabel}
-        </AppText>
-      </AppText>
-      {time ? (
-        <View style={styles.pickerTimeRow}>
-          <SparkIcon color={colors.primary} size={iconSizes.sm} />
-          <AppText color={colors.primary} variant="titleSm">
-            {time}
-          </AppText>
-          <SparkIcon color={colors.primary} size={iconSizes.sm} />
+      <View style={styles.header}>
+        <View style={styles.headerText}>
+          <AppText variant="titleSm">Add quests</AppText>
+          <View style={styles.targetRow}>
+            <AppText
+              color={colors.textSecondary}
+              numberOfLines={1}
+              style={styles.targetLabel}
+              variant="labelStrong"
+            >
+              {targetLabel}
+            </AppText>
+            {time ? (
+              <>
+                <AppText color={colors.textMuted} variant="labelStrong">
+                  ·
+                </AppText>
+                <AppText color={colors.primary} variant="labelStrong">
+                  {time}
+                </AppText>
+              </>
+            ) : null}
+          </View>
         </View>
-      ) : null}
-      {/* The title already reads "Add to <target>". */}
-      {phone ? null : (
-        <AppText
-          align="center"
-          color={colors.textSecondary}
-          style={styles.pickerSubtitle}
-          variant="bodySmall"
+        <Pressable
+          accessibilityLabel="Close"
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onClose}
+          style={({ pressed: isPressed }) => [
+            styles.closeButton,
+            isPressed && pressed,
+          ]}
         >
-          {subtitle}
-        </AppText>
-      )}
+          <CloseIcon color={colors.textSecondary} size={iconSizes.sm} />
+        </Pressable>
+      </View>
 
       {groups.length > 0 ? (
-        <ScrollView style={styles.pickerList}>
+        <ScrollView style={styles.list}>
           {groups.map((group) => {
             const collapsed = collapsedDreams.has(group.dreamTitle);
             return (
-              <View key={group.dreamTitle} style={styles.pickerGroup}>
+              <View key={group.dreamTitle} style={styles.group}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ expanded: !collapsed }}
                   onPress={() => toggleDream(group.dreamTitle)}
                   style={({ pressed: isPressed }) => [
-                    styles.pickerGroupHeader,
+                    styles.groupHeader,
                     isPressed && pressed,
                   ]}
                 >
-                  <View style={styles.pickerGroupIcon}>
-                    <DreamIcon color={colors.primary} size={phone ? 20 : 26} />
-                  </View>
+                  <DreamIcon color={colors.primary} size={iconSizes.sm} />
                   <AppText
                     color={colors.primary}
                     numberOfLines={1}
-                    style={styles.pickerGroupTitle}
-                    variant="cardTitle"
+                    style={styles.groupTitle}
+                    variant="controlLabel"
                   >
                     {group.dreamTitle}
                   </AppText>
+                  <AppText color={colors.textMuted} variant="caption">
+                    {group.quests.length}
+                  </AppText>
                   <ChevronIcon
-                    color={colors.accentViolet}
+                    color={colors.textMuted}
                     direction={collapsed ? "down" : "up"}
-                    size={20}
+                    size={iconSizes.sm}
                   />
                 </Pressable>
 
                 {collapsed
                   ? null
-                  : group.milestones.map((milestone) => (
-                    <View key={milestone.milestoneTitle}>
-                      <View style={styles.pickerMilestoneRow}>
-                        <MilestoneIcon size={16} />
-                        <AppText
-                          color={colors.primary}
-                          numberOfLines={1}
-                          variant="subtitle"
-                        >
-                          {milestone.milestoneTitle}
-                        </AppText>
-                        <View style={styles.pickerMilestoneRule} />
-                      </View>
-                      {milestone.quests.map((quest) => (
-                        <View key={quest.id} style={styles.pickerQuestRow}>
-                            <SparkIcon
-                              color={colors.accentViolet}
-                              size={22}
+                  : group.quests.map((quest) => {
+                    const added = addedIds?.has(quest.id) ?? false;
+                    return (
+                      <View key={quest.id} style={styles.questRow}>
+                        <View style={styles.questText}>
+                          <AppText
+                            color={added ? colors.textMuted : colors.textPrimary}
+                            numberOfLines={2}
+                            style={added && styles.questTitleAdded}
+                            variant="controlLabel"
+                          >
+                            {quest.title}
+                          </AppText>
+                          <AppText
+                            color={added ? colors.textMuted : colors.textSecondary}
+                            numberOfLines={1}
+                            variant="bodySmall"
+                          >
+                            {quest.milestoneTitle}
+                          </AppText>
+                        </View>
+                        {added ? (
+                          <Pressable
+                            accessibilityHint={
+                              onUndo ? "Takes the quest back out" : undefined
+                            }
+                            accessibilityLabel={`${quest.title} added`}
+                            accessibilityRole="button"
+                            disabled={!onUndo}
+                            hitSlop={8}
+                            onPress={() => onUndo?.(quest)}
+                            style={({ pressed: isPressed }) => [
+                              styles.addedPill,
+                              isPressed && pressed,
+                            ]}
+                          >
+                            <CheckIcon
+                              color={colors.primaryBright}
+                              size={iconSizes.sm - 4}
                             />
                             <AppText
-                              numberOfLines={2}
-                              style={styles.pickerQuestTitle}
-                              variant={phone ? "controlLabel" : "pill"}
+                              color={colors.primaryBright}
+                              variant="labelStrong"
                             >
-                              {quest.title}
+                              Added
                             </AppText>
-                            <Pressable
-                              accessibilityLabel={`Add the quest ${quest.title} to ${targetLabel}`}
-                              accessibilityRole="button"
-                              hitSlop={8}
-                              onPress={() => onAdd(quest)}
-                              style={({ pressed: isPressed }) => [
-                                styles.pickerAddButton,
-                                isPressed && pressed,
-                              ]}
-                            >
-                              <PlusIcon
-                                color={colors.primary}
-                                size={iconSizes.md}
-                              />
-                            </Pressable>
-                          </View>
-                        ))}
-                    </View>
-                  ))}
+                          </Pressable>
+                        ) : (
+                          <Pressable
+                            accessibilityLabel={`Add the quest ${quest.title} to ${targetLabel}`}
+                            accessibilityRole="button"
+                            hitSlop={8}
+                            onPress={() => onAdd(quest)}
+                            style={({ pressed: isPressed }) => [
+                              styles.addButton,
+                              isPressed && pressed,
+                            ]}
+                          >
+                            <PlusIcon
+                              color={colors.primary}
+                              size={iconSizes.sm}
+                            />
+                          </Pressable>
+                        )}
+                      </View>
+                    );
+                  })}
               </View>
             );
           })}
@@ -215,117 +241,125 @@ export function QuestPickerSheet({
         <AppText
           align="center"
           color={colors.textSecondary}
-          style={styles.pickerEmpty}
+          style={styles.empty}
           variant="bodySmall"
         >
           No quests waiting to be accepted. Create quests in your milestones
           and they will show up here.
         </AppText>
       )}
+
+      {addedCount > 0 ? (
+        <View style={styles.footer}>
+          <AppText
+            color={colors.textSecondary}
+            style={styles.footerText}
+            variant="bodySmall"
+          >
+            {addedCount === 1 ? "1 quest added" : `${addedCount} quests added`}
+          </AppText>
+          <AppButton density="compact" label="Done" onPress={onClose} />
+        </View>
+      ) : null}
     </AppModal>
   );
 }
 
 const styles = StyleSheet.create({
-  pickerAddButton: {
+  addButton: {
     alignItems: "center",
     borderColor: colors.primary,
     borderRadius: radius.round,
     borderWidth: 1.5,
-    height: 40,
+    height: 44,
     justifyContent: "center",
-    width: 40,
+    width: 44,
   },
-  pickerClose: {
+  addedPill: {
+    alignItems: "center",
+    backgroundColor: withOpacity(colors.primary, 0.16),
+    borderRadius: radius.round,
+    flexDirection: "row",
+    gap: spacing.xs,
+    minHeight: 36,
+    paddingHorizontal: spacing.md,
+  },
+  closeButton: {
     alignItems: "center",
     borderColor: colors.borderSoft,
     borderRadius: radius.round,
     borderWidth: 1,
-    height: 40,
+    height: 44,
     justifyContent: "center",
-    position: "absolute",
-    right: spacing.md,
-    top: spacing.md,
-    width: 40,
-    zIndex: 2,
+    width: 44,
   },
-  pickerEmpty: {
+  empty: {
     marginVertical: spacing.lg,
   },
-  pickerGroup: {
-    backgroundColor: colors.surfaceDeep,
-    borderColor: colors.borderFaint,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    marginBottom: spacing.md,
-    padding: spacing.md,
-  },
-  pickerGroupHeader: {
+  footer: {
     alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.md,
-    minHeight: 52,
-  },
-  pickerGroupIcon: {
-    alignItems: "center",
-    borderColor: "rgba(245, 184, 75, 0.55)",
-    borderRadius: radius.round,
-    borderWidth: 1,
-    height: 52,
-    justifyContent: "center",
-    width: 52,
-    ...shadowStyle({
-      color: colors.primary,
-      elevation: 6,
-      opacity: 0.35,
-      radius: 10,
-    }),
-  },
-  pickerGroupTitle: {
-    flex: 1,
-    minWidth: 0,
-  },
-  pickerList: {
-    marginTop: spacing.md,
-    maxHeight: 460,
-  },
-  pickerMilestoneRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.sm,
-    marginTop: spacing.md,
-  },
-  pickerMilestoneRule: {
-    backgroundColor: "rgba(245, 184, 75, 0.25)",
-    flex: 1,
-    height: 1,
-    marginLeft: spacing.sm,
-  },
-  pickerQuestRow: {
-    alignItems: "center",
-    backgroundColor: colors.surfaceCard,
-    borderColor: colors.borderFaint,
-    borderRadius: radius.md,
-    borderWidth: 1,
+    borderTopColor: colors.divider,
+    borderTopWidth: 1,
     flexDirection: "row",
     gap: spacing.md,
     marginTop: spacing.sm,
-    minHeight: 64,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingTop: spacing.md,
   },
-  pickerQuestTitle: {
+  footerText: {
+    flex: 1,
+  },
+  group: {
+    marginTop: spacing.md,
+  },
+  groupHeader: {
+    alignItems: "center",
+    borderBottomColor: colors.borderFaint,
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    gap: spacing.sm,
+    minHeight: 48,
+  },
+  groupTitle: {
     flex: 1,
     minWidth: 0,
   },
-  pickerSubtitle: {
-    marginTop: spacing.xs,
+  header: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing.md,
   },
-  pickerTimeRow: {
+  headerText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  list: {
+    marginTop: spacing.sm,
+    maxHeight: 460,
+  },
+  questRow: {
+    alignItems: "center",
+    borderBottomColor: colors.divider,
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    gap: spacing.md,
+    minHeight: 64,
+    paddingVertical: spacing.sm,
+  },
+  questText: {
+    flex: 1,
+    gap: spacing.xs / 2,
+    minWidth: 0,
+  },
+  questTitleAdded: {
+    textDecorationLine: "line-through",
+  },
+  targetLabel: {
+    flexShrink: 1,
+  },
+  targetRow: {
     alignItems: "center",
     flexDirection: "row",
     gap: spacing.sm,
-    justifyContent: "center",
     marginTop: spacing.xs,
   },
 });

@@ -89,6 +89,10 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [questPickerOpen, setQuestPickerOpen] = useState(false);
   const [pickerQuests, setPickerQuests] = useState<QuestWithBreadcrumb[]>([]);
+  // Quests added from the open picker — they stay listed as "Added".
+  const [pickerAddedIds, setPickerAddedIds] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
   const [menuQuest, setMenuQuest] = useState<DayQuestRef | null>(null);
   const [scheduleQuest, setScheduleQuest] = useState<DayQuestRef | null>(null);
   const [editQuest, setEditQuest] = useState<DayQuestRef | null>(null);
@@ -264,13 +268,15 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
       console.error("Failed to load quests", cause);
       setPickerQuests([]);
     }
+    setPickerAddedIds(new Set());
     setPickerBlockKey(blockKey);
     setOpenChoice({ date: dateKey, key: blockKey });
     setQuestPickerOpen(true);
   };
 
-  // "Add" schedules the quest into the picked block on the selected day; the
-  // row leaves the picker so several quests can be added in a row.
+  // "Add" schedules the quest into the picked block on the selected day. The
+  // row stays in the picker marked "Added" (tap it to undo), so several
+  // quests can be added in a row.
   const handleAddQuestToBlock = async (quest: QuestWithBreadcrumb) => {
     if (!pickerBlock) return;
     try {
@@ -280,12 +286,30 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
           pickerBlock.time === "Flexible" ? null : pickerBlock.time,
         isPlanned: true,
       });
-      setPickerQuests((current) =>
-        current.filter((entry) => entry.id !== quest.id),
-      );
+      setPickerAddedIds((current) => new Set(current).add(quest.id));
       await refresh();
     } catch (cause) {
       console.error("Failed to add the quest", cause);
+    }
+  };
+
+  // Undo puts the quest back where getSchedulableQuests found it: unplanned
+  // and off the calendar.
+  const handleUndoQuestAdd = async (quest: QuestWithBreadcrumb) => {
+    try {
+      await updateQuest(quest.id, {
+        scheduledDate: null,
+        scheduledTime: null,
+        isPlanned: false,
+      });
+      setPickerAddedIds((current) => {
+        const next = new Set(current);
+        next.delete(quest.id);
+        return next;
+      });
+      await refresh();
+    } catch (cause) {
+      console.error("Failed to undo adding the quest", cause);
     }
   };
 
@@ -509,10 +533,11 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
 
       {pickerBlock ? (
         <QuestPickerSheet
+          addedIds={pickerAddedIds}
           onAdd={handleAddQuestToBlock}
           onClose={() => setQuestPickerOpen(false)}
+          onUndo={handleUndoQuestAdd}
           quests={pickerQuests}
-          subtitle="Pick quests you want to add to this time block."
           targetLabel={pickerBlock.label}
           time={pickerBlock.time !== "Flexible" ? pickerBlock.time : null}
           visible={questPickerOpen}

@@ -799,7 +799,6 @@ export function WeekPlanView({
           onAdd={handlePickQuest}
           onClose={() => setQuestPickerOpen(false)}
           quests={pickerQuests}
-          subtitle="Pick quests you want to add to this day."
           targetLabel={selectedHeading}
           visible={questPickerOpen}
         />
