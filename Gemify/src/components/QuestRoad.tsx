@@ -17,6 +17,8 @@ const NODE_SIZE = 35;
 /** A small stop's node — half the size, on the same line. */
 const SMALL_NODE_SIZE = NODE_SIZE / 2;
 const DOT_SIZE = 3;
+/** An open (not yet accepted) quest's node: a plain bead on the road. */
+const OPEN_NODE_SIZE = 12;
 /** Dots in each connector; they spread over whatever height the stop has. */
 const CONNECTOR_DOTS = 5;
 /** Enough dots for any screen; the spacer clips what it doesn't need. */
@@ -26,12 +28,14 @@ const SPACER_DOT_GAP = 7;
 /**
  * Look of a stop's round node:
  * - `quest`: an open quest (gold spark) · `accepted`: scheduled (bright ring)
+ * - `open`: an open quest waiting to be accepted (small gold bead)
  * - `done`: checked off (gold fill) · `add`: dashed "add a stop"
  * - `goal`: the milestone at the end of the road · `goalReached`: it is closed
  */
 export type RoadNodeVariant =
   | "quest"
   | "accepted"
+  | "open"
   | "done"
   | "add"
   | "goal"
@@ -206,6 +210,7 @@ const titleColor: Record<RoadNodeVariant, string> = {
   done: colors.textSecondary,
   goal: colors.textSecondary,
   goalReached: colors.primaryBright,
+  open: colors.textPrimary,
   quest: colors.textPrimary,
 };
 
@@ -238,6 +243,20 @@ const nodeStyles = StyleSheet.create({
   },
   goalReached: {
     borderWidth: 0,
+  },
+  /** A glowing gold bead: small next to the accepted rings, but bright. */
+  open: {
+    ...shadowStyle({
+      color: colors.primary,
+      elevation: 4,
+      opacity: 0.8,
+      radius: 6,
+    }),
+    backgroundColor: colors.primaryBright,
+    borderColor: withOpacity(colors.primaryBright, 0.35),
+    borderWidth: 3,
+    height: OPEN_NODE_SIZE,
+    width: OPEN_NODE_SIZE,
   },
   /** An open quest glows like a scheduled one; only its calendar sets it apart. */
   quest: {

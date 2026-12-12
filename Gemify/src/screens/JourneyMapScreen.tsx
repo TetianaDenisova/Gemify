@@ -1484,6 +1484,10 @@ export function GoalJourneyMapScreen() {
   // Fog of war: idle days thicken a fog over the road ahead of the active
   // milestone; each completed quest or habit lifts it one level.
   const { acknowledgeLift, fog } = useJourneyFog(dream?.id ?? null);
+  // The map opens on the active milestone, so it is in plain view.
+  const activeMapIndex = displayMilestones.findIndex(
+    (milestone) => milestone.id === nextMilestoneId,
+  );
   const fogMilestoneIndex = displayMilestones.findIndex(
     (milestone) => milestone.id === nextMilestoneId && !milestone.completed,
   );
@@ -1794,6 +1798,7 @@ export function GoalJourneyMapScreen() {
         <Animated.View style={[styles.swipePage, swipeStyle]}>
       <JourneyMapScroll
         enabled={modalState === null}
+        focusY={activeMapIndex >= 0 ? positions[activeMapIndex].y : undefined}
         minImageHeight={minimumMapHeight}
         showAtmosphere={false}
         source={JOURNEY_MAP_SOURCE}

@@ -28,12 +28,20 @@ export type JourneyMapScrollProps = {
   children?: ReactNode | ((layout: JourneyMapLayout) => ReactNode);
   /** Enables/disables dragging without removing the map. */
   enabled?: boolean;
+  /**
+   * Relative Y (0–1 of the map) to bring into view on open, e.g. the active
+   * milestone. Without it the map opens at the bottom, where the road begins.
+   */
+  focusY?: number;
   /** Optional minimum rendered map height, used when dense overlays need room. */
   minImageHeight?: number;
   showAtmosphere?: boolean;
   source: ImageSourcePropType;
   style?: StyleProp<ViewStyle>;
 };
+
+/** Where the focused point lands, as a share of the viewport height. */
+const FOCUS_VIEWPORT_RATIO = 0.6;
 
 type ViewportSize = {
   height: number;
@@ -43,6 +51,7 @@ type ViewportSize = {
 export function JourneyMapScroll({
   children,
   enabled = true,
+  focusY,
   minImageHeight = 0,
   showAtmosphere = true,
   source,
@@ -97,11 +106,18 @@ export function JourneyMapScroll({
       return;
     }
 
+    const maxScroll = Math.max(imageHeight - viewport.height, 0);
+    // The focus sits a little below the middle, so the card drawn above a
+    // milestone fits on screen too.
+    const target =
+      focusY === undefined
+        ? maxScroll
+        : focusY * imageHeight - viewport.height * FOCUS_VIEWPORT_RATIO;
     scrollViewRef.current?.scrollTo({
       animated: false,
-      y: Math.max((imageHeight - viewport.height) / 2, 0),
+      y: Math.min(Math.max(target, 0), maxScroll),
     });
-  }, [imageHeight, viewport.height]);
+  }, [focusY, imageHeight, viewport.height]);
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const { height, width } = event.nativeEvent.layout;

@@ -72,19 +72,20 @@ import { colors } from "@/theme/colors";
 import {
   controls,
   fontSizes,
-  gradients,
   iconSizes,
   layout,
   lineHeights,
   pressed,
   radius,
+  shadowStyle,
   shadows,
   spacing,
   withOpacity,
 } from "@/theme/theme";
 import { formatDayLabel, toDateKey } from "@/utils/dates";
 
-const JOURNEY_MAP_SOURCE = require("../../../assets/journey/level2.png");
+/** A golden path winding up through dark mountains — the quests' road. */
+const QUEST_PATH_SOURCE = require("../../../assets/quests/quest-path-bg.png");
 const MILESTONE_DOOR_SOURCE = require("../../../assets/milestones/milestone-door.png");
 
 type PromptState =
@@ -178,8 +179,8 @@ function MilestoneDetailRow({
 }
 
 /**
- * One quest as a stop on the milestone's road. A fresh quest is violet with
- * an ACCEPT pill (opens the accept modal);
+ * One quest as a stop on the milestone's road. A fresh quest is a small gold
+ * bead with an ACCEPT pill (opens the accept modal);
  * an accepted one turns gold,
  * captions its schedule ("Today · After work") and its node becomes an empty
  * ring that checks it off; a
@@ -229,12 +230,8 @@ function QuestStop({
       }
       // Scheduled: the next move is doing it, so its node is an empty ring
       // that checks the quest off — one circle, on the road itself.
-      icon={
-        isAccepted ? null : (
-          // Unplanned: the calendar says what the stop is waiting for — a day.
-          <CalendarIcon color={colors.primaryBright} size={iconSizes.sm} />
-        )
-      }
+      // Unplanned: a plain bead — the ACCEPT pill carries the stop.
+      icon={null}
       nodeAction={
         isAccepted
           ? { accessibilityLabel: `Mark ${quest.title} as done`, onPress: onComplete }
@@ -264,7 +261,7 @@ function QuestStop({
           </Pressable>
         )
       }
-      variant={isAccepted ? "accepted" : "quest"}
+      variant={isAccepted ? "accepted" : "open"}
     />
   );
 }
@@ -272,7 +269,7 @@ function QuestStop({
 /** Check inside a done quest's half-size node. */
 const DONE_CHECK_SIZE = 12;
 /** Height of the ACCEPT pill; its hitSlop keeps the 44pt target. */
-const ROAD_ACTION_SIZE = 29;
+const ROAD_ACTION_SIZE = 40;
 
 /** Done quests listed on the finish card before the rest fold into "+N more". */
 const FINISH_CARD_QUEST_LIMIT = 3;
@@ -697,9 +694,10 @@ export default function MilestoneQuestsScreen() {
 
   return (
     <ScreenScaffold
-      backgroundImage={JOURNEY_MAP_SOURCE}
+      backgroundImage={QUEST_PATH_SOURCE}
       contentStyle={styles.growPage}
-      overlayGradient={gradients.mapScrim}
+      // The art is already dark; a light veil keeps the text readable.
+      overlayOpacity={0.5}
       tabClearance
       topInset
     >
@@ -1082,18 +1080,24 @@ const styles = StyleSheet.create({
   /** Compact on the road; hitSlop on the pressable keeps the 44pt target. */
   acceptPill: {
     alignItems: "center",
-    backgroundColor: withOpacity(colors.primary, 0.18),
-    borderColor: colors.borderStrong,
+    ...shadowStyle({
+      color: colors.primary,
+      elevation: 4,
+      opacity: 0.35,
+      radius: 8,
+    }),
+    backgroundColor: withOpacity(colors.primary, 0.28),
+    borderColor: colors.primary,
     borderRadius: radius.round,
     borderWidth: 1,
     justifyContent: "center",
     minHeight: ROAD_ACTION_SIZE,
-    paddingHorizontal: spacing.sm + spacing.xs,
+    paddingHorizontal: spacing.md,
   },
   acceptPillLabel: {
-    fontSize: fontSizes.xxs,
-    letterSpacing: 1.2,
-    lineHeight: lineHeights.xxs,
+    fontSize: fontSizes.xs,
+    letterSpacing: 2.4,
+    lineHeight: lineHeights.xs,
   },
   completeButton: {
     marginTop: spacing.lg,
