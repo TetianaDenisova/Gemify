@@ -6,8 +6,9 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import type { ReactNode } from "react";
 import Animated, {
-  FadeIn,
+  Easing,
   FadeInDown,
   FadeOut,
   LinearTransition,
@@ -105,15 +106,56 @@ const DETAIL_PRIORITY: readonly MilestoneDetailKey[] = [
   "state",
   "mentor",
 ];
-/** Facets shown before the reader expands them — none: the quests lead. */
-const LEAD_DETAIL_COUNT = 0;
-/** Unfolding the details: fade/slide length, and the delay between rows. */
+/** Unfolding the details: reveal length, and the delay between done rows. */
 const DETAILS_ANIMATION_MS = 260;
 const DETAIL_STAGGER_MS = 60;
 /** Content under the details glides to its new place as they open/close. */
 const detailsLayout = LinearTransition.duration(DETAILS_ANIMATION_MS);
 
 type FilledDetail = { field: MilestoneDetailField; value: string };
+
+/**
+ * Opens like a drawer: its height grows from nothing to the content's while
+ * the content stays put and is uncovered from the top down — nothing drops in
+ * from above. `animate` is off until the user toggles it, so the page loads
+ * without motion.
+ */
+function DetailsReveal({
+  animate,
+  children,
+  expanded,
+}: {
+  animate: boolean;
+  children: ReactNode;
+  expanded: boolean;
+}) {
+  const [contentHeight, setContentHeight] = useState(0);
+  const revealStyle = useAnimatedStyle(() => {
+    const height = expanded ? contentHeight : 0;
+    const opacity = expanded ? 1 : 0;
+    const timing = {
+      duration: DETAILS_ANIMATION_MS,
+      easing: Easing.out(Easing.cubic),
+    };
+    return animate
+      ? { height: withTiming(height, timing), opacity: withTiming(opacity, timing) }
+      : { height, opacity };
+  });
+
+  return (
+    <Animated.View
+      pointerEvents={expanded ? "auto" : "none"}
+      style={[styles.reveal, revealStyle]}
+    >
+      <View
+        onLayout={(event) => setContentHeight(event.nativeEvent.layout.height)}
+        style={styles.revealContent}
+      >
+        {children}
+      </View>
+    </Animated.View>
+  );
+}
 
 function filledDetailsOf(milestone: Milestone | null): FilledDetail[] {
   if (!milestone) return [];
@@ -405,6 +447,10 @@ export default function MilestoneQuestsScreen() {
 
   /** Done quests fold into one stop at the start of the road until opened. */
   const [doneExpanded, setDoneExpanded] = useState(false);
+  // Layout animations run only after the user unfolds something on this
+  // milestone; while the page loads, content just appears in place instead of
+  // the road gliding down as the details arrive.
+  const [animateLayoutFor, setAnimateLayoutFor] = useState<number | null>(null);
   const [menuQuest, setMenuQuest] = useState<Quest | null>(null);
   const [acceptQuest, setAcceptQuest] = useState<Quest | null>(null);
   const [questDeleteTarget, setQuestDeleteTarget] = useState<Quest | null>(
@@ -652,12 +698,12 @@ export default function MilestoneQuestsScreen() {
   };
 
   const filledDetails = filledDetailsOf(milestone);
-  const hasMoreDetails = filledDetails.length > LEAD_DETAIL_COUNT;
+  const hasMoreDetails = filledDetails.length > 0;
   const detailsExpanded =
     milestone !== null && expandedDetailsFor === milestone.id;
-  const shownDetails = detailsExpanded
-    ? filledDetails
-    : filledDetails.slice(0, LEAD_DETAIL_COUNT);
+  const animateLayout =
+    milestone !== null && animateLayoutFor === milestone.id;
+  const layoutTransition = animateLayout ? detailsLayout : undefined;
   const doneChevronStyle = useAnimatedStyle(() => ({
     transform: [
       {
@@ -737,30 +783,25 @@ export default function MilestoneQuestsScreen() {
             {milestone?.title ?? "No milestone yet"}
           </AppText>
 
-          {/* Details unfold row by row; the toggle and the road below glide
-              down to make room instead of jumping. */}
-          {shownDetails.length > 0 ? (
-            <Animated.View
-              entering={FadeIn.duration(DETAILS_ANIMATION_MS)}
-              exiting={FadeOut.duration(DETAILS_ANIMATION_MS / 2)}
-              style={styles.details}
-            >
-              {shownDetails.map((detail, index) => (
-                <Animated.View
-                  entering={FadeInDown.delay(index * DETAIL_STAGGER_MS).duration(
-                    DETAILS_ANIMATION_MS,
-                  )}
-                  key={detail.field.key}
-                >
-                  <MilestoneDetailRow detail={detail} divided={index > 0} />
-                </Animated.View>
-              ))}
-            </Animated.View>
+          {/* The details slide open like a drawer; the toggle and the road
+              below move down with its edge. */}
+          {hasMoreDetails ? (
+            <DetailsReveal animate={animateLayout} expanded={detailsExpanded}>
+              <View style={styles.details}>
+                {filledDetails.map((detail, index) => (
+                  <MilestoneDetailRow
+                    detail={detail}
+                    divided={index > 0}
+                    key={detail.field.key}
+                  />
+                ))}
+              </View>
+            </DetailsReveal>
           ) : null}
 
           {/* No label on purpose: the chevron on the rule says "there is more". */}
           {hasMoreDetails && milestone ? (
-            <Animated.View layout={detailsLayout}>
+            <Animated.View layout={layoutTransition}>
               <Pressable
                 accessibilityLabel={
                   detailsExpanded
@@ -769,9 +810,10 @@ export default function MilestoneQuestsScreen() {
                 }
                 accessibilityRole="button"
                 accessibilityState={{ expanded: detailsExpanded }}
-                onPress={() =>
-                  setExpandedDetailsFor(detailsExpanded ? null : milestone.id)
-                }
+                onPress={() => {
+                  setAnimateLayoutFor(milestone.id);
+                  setExpandedDetailsFor(detailsExpanded ? null : milestone.id);
+                }}
                 style={({ pressed: isPressed }) => [
                   styles.detailsToggle,
                   isPressed && pressed,
@@ -790,7 +832,7 @@ export default function MilestoneQuestsScreen() {
         </View>
       )}
 
-      <Animated.View layout={detailsLayout} style={styles.pageRest}>
+      <Animated.View layout={layoutTransition} style={styles.pageRest}>
         {/* What do I do now. */}
         {readyToFinish ? (
           <MilestoneFinishCard
@@ -831,7 +873,10 @@ export default function MilestoneQuestsScreen() {
                   doneExpanded ? "Hide the done quests" : "Show the done quests"
                 }
                 icon={<CheckIcon color={colors.textSecondary} size={iconSizes.sm} />}
-                onPress={() => setDoneExpanded((current) => !current)}
+                onPress={() => {
+                  if (milestone) setAnimateLayoutFor(milestone.id);
+                  setDoneExpanded((current) => !current);
+                }}
                 title={`${doneQuests.length} ${
                   doneQuests.length === 1 ? "quest" : "quests"
                 } done`}
@@ -854,7 +899,7 @@ export default function MilestoneQuestsScreen() {
                     )}
                     exiting={FadeOut.duration(DETAILS_ANIMATION_MS / 2)}
                     key={quest.id}
-                    layout={detailsLayout}
+                    layout={layoutTransition}
                   >
                     <QuestStop
                       onAccept={() => setAcceptQuest(quest)}
@@ -868,7 +913,7 @@ export default function MilestoneQuestsScreen() {
               : null}
 
             {activeQuests.map((quest) => (
-              <Animated.View key={quest.id} layout={detailsLayout}>
+              <Animated.View key={quest.id} layout={layoutTransition}>
                 <QuestStop
                   onAccept={() => setAcceptQuest(quest)}
                   onComplete={() => handleToggleQuest(quest)}
@@ -879,7 +924,7 @@ export default function MilestoneQuestsScreen() {
               </Animated.View>
             ))}
 
-            <Animated.View layout={detailsLayout}>
+            <Animated.View layout={layoutTransition}>
               <RoadStop
                 accessibilityLabel="Add a quest"
                 icon={<PlusIcon color={colors.primary} size={iconSizes.sm} />}
@@ -894,7 +939,7 @@ export default function MilestoneQuestsScreen() {
                 when there is room and is simply pushed further down (into
                 the scroll) when the list is long. */}
             <RoadSpacer />
-            <Animated.View layout={detailsLayout}>
+            <Animated.View layout={layoutTransition}>
               <RoadStop
                 icon={
                   <GemIcon
@@ -1132,6 +1177,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: spacing.md,
     paddingVertical: spacing.md - spacing.xs,
+  },
+  reveal: {
+    overflow: "hidden",
+  },
+  /** Laid out at its natural height whatever the reveal's current height. */
+  revealContent: {
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
   },
   details: {
     borderTopColor: withOpacity(colors.fogWisp, 0.14),
