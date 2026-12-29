@@ -44,7 +44,7 @@ Sync is additive: without `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANO
 ### Routing and screens
 **File-based routing** via `expo-router`:
 - `src/app/(tabs)/` — bottom-tabbed screens (Home, My Day, Milestone Quests, Habits, Sprint/Weekly Plan, Progress, Memories)
-- `src/app/` — stack screens (what-if-plan, create-goal, describe-dream, see-dream, state, create-habit, milestone-ideas; journey-map re-exports `src/screens/JourneyMapScreen`)
+- `src/app/` — stack screens (what-if-plan, create-goal, create-habit, milestone-ideas; journey-map re-exports `src/screens/JourneyMapScreen`)
 - `src/app/_layout.tsx` — Root stack + GestureHandler wrapper; stack screens that draw their own header use a transparent native header with `headerTitle: ""`
 - `src/app/(tabs)/_layout.tsx` — Tab bar with custom SVG icon rendering
 
@@ -65,7 +65,8 @@ Centralized design tokens in `src/theme/`:
 
 ### Feature components
 - `src/components/home/` — HomeHeader, GoalCard, TodayProgressCard, DayCompleteCard
-- `src/components/` — JourneyMapScroll (zoomable canvas), JourneyMilestone(+Label) (memoized — keep `onPress` stable with `useCallback`), JourneyMapControls, TimeBlockCard/Tabs, HabitItem, DatePickerModal, QuestActions, QuestPickerSheet, OnboardingStep (shared shell of the dream-creation steps)
+- `src/components/` — JourneyMapScroll (zoomable canvas), JourneyMilestone(+Label) (memoized — keep `onPress` stable with `useCallback`), JourneyMapControls, TimeBlockCard/Tabs, HabitItem, DatePickerModal, QuestActions, QuestPickerSheet
+- `src/components/dream-flow/` — the four dream-creation steps, all hosted by `create-goal` on one shared background (`DreamFlowScene`). `transition.tsx` holds the motion: wrap each row of a step in `StepRow`; step changes run off one Reanimated clock
 - Feature components consume the shared layer internally; keep them in `src/components/`, not `src/shared/`.
 - All styled with exported `StyleSheet` objects; no CSS or styled-components
 

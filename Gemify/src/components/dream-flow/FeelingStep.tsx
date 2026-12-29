@@ -1,31 +1,24 @@
 import { useMemo, useState } from "react";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import {
-  Image,
-  Pressable,
-  StyleSheet,
-  View,
-} from "react-native";
+import { useRouter } from "expo-router";
+import { Image, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FEELING_STATES } from "@/data/feelingStates";
 import { createDream } from "@/db";
 import { PremiumRequiredError } from "@/subscription/entitlements";
 import { persistMemoryPhoto } from "@/utils/memoryPhotos";
-import {
-  AppInput,
-  AppText,
-  Chip,
-  ScreenHeader,
-  ScreenScaffold,
-} from "@/shared/components";
+import { AppInput, AppText, Chip, ScreenScaffold } from "@/shared/components";
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { colors } from "@/theme/colors";
 import { fonts, fontSizes, iconSizes, pressed, spacing } from "@/theme/theme";
 
-const BACKGROUND = require("../../assets/state/state_background.png");
-const CONTINUE_BUTTON = require("../../assets/state/continue-btn.png");
+import { StepRow } from "./transition";
+
+const CONTINUE_BUTTON = require("../../../assets/state/continue-btn.png");
 const MAX_SELECTIONS = 3;
+const CHIP_COLUMNS = 3;
+/** Entrance order of the first chip line; the lines below follow it. */
+const FIRST_CHIP_ROW = 3;
 
 function Ornament() {
   return (
@@ -37,19 +30,25 @@ function Ornament() {
   );
 }
 
-export default function StateScreen() {
+export function FeelingStep({
+  description,
+  name,
+  onChangeSelected,
+  photoUri,
+  selected,
+}: {
+  description: string;
+  name: string;
+  onChangeSelected: (update: (current: string[]) => string[]) => void;
+  photoUri: string | null;
+  selected: string[];
+}) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { phone, short: compact } = useLayoutSize();
-  const { name, description, photoUri } = useLocalSearchParams<{
-    name?: string;
-    description?: string;
-    photoUri?: string;
-  }>();
   const [customState, setCustomState] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
 
   const finishDream = async () => {
     if (saving) return;
@@ -60,12 +59,12 @@ export default function StateScreen() {
       // permanent app storage (same treatment as memory photos).
       const storedPhoto = photoUri ? await persistMemoryPhoto(photoUri) : null;
       const dream = await createDream({
-        title: name?.trim() || "My dream",
-        visionStatement: description?.trim() || null,
+        title: name.trim() || "My dream",
+        visionStatement: description.trim() || null,
         photoUri: storedPhoto,
         feelingStates: selected,
       });
-      router.dismissAll();
+      if (router.canDismiss()) router.dismissAll();
       router.push({
         pathname: "/journey-map",
         params: { dreamId: String(dream.id), edit: "1" },
@@ -86,7 +85,7 @@ export default function StateScreen() {
   const selectedSet = useMemo(() => new Set(selected), [selected]);
 
   const toggleState = (label: string) => {
-    setSelected((current) => {
+    onChangeSelected((current) => {
       if (current.includes(label)) {
         return current.filter((item) => item !== label);
       }
@@ -102,7 +101,7 @@ export default function StateScreen() {
   const addCustomState = () => {
     const state = customState.trim();
     if (!state) return;
-    setSelected((current) =>
+    onChangeSelected((current) =>
       current.includes(state)
         ? current
         : [...current.slice(-(MAX_SELECTIONS - 1)), state],
@@ -111,18 +110,15 @@ export default function StateScreen() {
   };
 
   return (
-    <>
-      <ScreenHeader asStackHeader />
-
-      <ScreenScaffold
-        backgroundImage={BACKGROUND}
-        contentStyle={[
-          styles.content,
-          { paddingTop: insets.top + (phone ? 49 : compact ? 61 : 70) },
-        ]}
-        keyboardAvoiding
-        overlayOpacity={0.2}
-      >
+    <ScreenScaffold
+      contentStyle={[
+        styles.content,
+        { paddingTop: insets.top + (phone ? 49 : compact ? 61 : 70) },
+      ]}
+      keyboardAvoiding
+      style={styles.screen}
+    >
+      <StepRow row={0} style={styles.row}>
         {/* The app's own chrome, on the app's own screen. */}
         {phone ? null : (
           <View style={styles.brandBlock}>
@@ -146,58 +142,65 @@ export default function StateScreen() {
         </AppText>
 
         <Ornament />
+      </StepRow>
 
+      <StepRow row={1}>
         <AppText align="center" style={styles.subtitle} variant="bodySmall">
           Choose what this life feels like,{"\n"}or write your own.
         </AppText>
+      </StepRow>
 
-        <View style={styles.customInputWrap}>
-          <AppInput
-            accessibilityLabel="Write your own desired state"
-            inputStyle={styles.customInputText}
-            onChangeText={setCustomState}
-            onSubmitEditing={addCustomState}
-            placeholder="Type anything..."
-            returnKeyType="done"
-            selectionColor={colors.primary}
-            value={customState}
-          />
-          <Pressable
-            accessibilityLabel="Add custom state"
-            accessibilityRole="button"
-            hitSlop={10}
-            onPress={addCustomState}
-            style={styles.inputSparkleButton}
-          >
-            <AppText style={styles.inputSparkles}>✦</AppText>
-          </Pressable>
-        </View>
+      <StepRow row={2} style={styles.customInputWrap}>
+        <AppInput
+          accessibilityLabel="Write your own desired state"
+          inputStyle={styles.customInputText}
+          onChangeText={setCustomState}
+          onSubmitEditing={addCustomState}
+          placeholder="Type anything..."
+          returnKeyType="done"
+          selectionColor={colors.primary}
+          value={customState}
+        />
+        <Pressable
+          accessibilityLabel="Add custom state"
+          accessibilityRole="button"
+          hitSlop={10}
+          onPress={addCustomState}
+          style={styles.inputSparkleButton}
+        >
+          <AppText style={styles.inputSparkles}>✦</AppText>
+        </Pressable>
+      </StepRow>
 
-        <View style={styles.chipGrid}>
-          {FEELING_STATES.map(({ icon, label }) => {
-            const isSelected = selectedSet.has(label);
-            return (
+      <View style={styles.chipGrid}>
+        {FEELING_STATES.map(({ icon, label }, position) => {
+          const isSelected = selectedSet.has(label);
+          return (
+            <StepRow
+              key={label}
+              row={FIRST_CHIP_ROW + Math.floor(position / CHIP_COLUMNS)}
+              style={styles.chipCell}
+            >
               <Chip
                 icon={
                   <AppText
-                    color={
-                      isSelected ? colors.primaryBright : colors.primary
-                    }
+                    color={isSelected ? colors.primaryBright : colors.primary}
                     style={styles.chipIcon}
                   >
                     {icon}
                   </AppText>
                 }
-                key={label}
                 label={label}
                 onPress={() => toggleState(label)}
                 selected={isSelected}
                 style={[styles.chip, phone && styles.chipPhone]}
               />
-            );
-          })}
-        </View>
+            </StepRow>
+          );
+        })}
+      </View>
 
+      <StepRow row={8} style={styles.row}>
         <View style={styles.yourStateHeading}>
           <View style={styles.headingLine} />
           <AppText variant="eyebrow">YOUR STATE</AppText>
@@ -216,7 +219,9 @@ export default function StateScreen() {
             />
           ))}
         </View>
+      </StepRow>
 
+      <StepRow row={9} style={styles.row}>
         <Pressable
           accessibilityLabel="Continue"
           accessibilityRole="button"
@@ -244,11 +249,11 @@ export default function StateScreen() {
         {/* Reassurance copy — the first thing a 402 pt screen can spare. */}
         {phone ? null : (
           <AppText style={styles.footnote} variant="caption">
-            ▣  You can change this anytime
+            ▣ You can change this anytime
           </AppText>
         )}
-      </ScreenScaffold>
-    </>
+      </StepRow>
+    </ScreenScaffold>
   );
 }
 
@@ -263,6 +268,9 @@ const styles = StyleSheet.create({
   },
   chip: {
     paddingHorizontal: spacing.sm,
+    width: "100%",
+  },
+  chipCell: {
     width: "31.5%",
   },
   /** Still three-up at 370 pt, with the padding giving way instead. */
@@ -336,6 +344,13 @@ const styles = StyleSheet.create({
   ornamentStar: {
     color: colors.primary,
     fontSize: fontSizes.xxs,
+  },
+  row: {
+    alignItems: "center",
+    width: "100%",
+  },
+  screen: {
+    backgroundColor: colors.transparent,
   },
   selectedPill: {
     flex: 1,

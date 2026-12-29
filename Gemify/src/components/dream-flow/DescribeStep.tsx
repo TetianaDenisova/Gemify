@@ -1,28 +1,29 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
 import { StyleSheet } from "react-native";
 
-import { OnboardingStep } from "@/components/OnboardingStep";
 import { AppInput } from "@/shared/components";
 import { colors } from "@/theme/colors";
 
+import { DreamNameLabel } from "./DreamNameLabel";
+import { OnboardingStep } from "./OnboardingStep";
+
 const DESCRIPTION_MAX_LENGTH = 300;
 
-export default function DescribeDreamScreen() {
-  const router = useRouter();
-  const { name } = useLocalSearchParams<{ name?: string }>();
-  const [description, setDescription] = useState("");
-
+export function DescribeStep({
+  description,
+  name,
+  onChangeDescription,
+  onContinue,
+}: {
+  description: string;
+  name: string;
+  onChangeDescription: (description: string) => void;
+  onContinue: () => void;
+}) {
   return (
     <OnboardingStep
+      aboveTitle={<DreamNameLabel name={name} />}
       hint={"Be vivid. Be honest. Be you.\nThere's no right or wrong here."}
-      onContinue={() =>
-        router.navigate({
-          pathname: "/see-dream",
-          params: { name: name ?? "", description: description.trim() },
-        })
-      }
-      subtitle={"Not a goal. A reality.\nA life you want to live."}
+      onContinue={onContinue}
       title={"Describe\nyour dream"}
     >
       {(compactLayout) => (
@@ -32,7 +33,7 @@ export default function DescribeDreamScreen() {
           inputStyle={{ minHeight: compactLayout ? 98 : 128 }}
           maxLength={DESCRIPTION_MAX_LENGTH}
           multiline
-          onChangeText={setDescription}
+          onChangeText={onChangeDescription}
           placeholder="Write your future..."
           selectionColor={colors.primary}
           showCounter

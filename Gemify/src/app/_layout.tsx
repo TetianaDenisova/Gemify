@@ -20,9 +20,6 @@ const TRANSPARENT_HEADER_SCREENS = [
   "journey-map",
   "what-if-plan",
   "create-goal",
-  "describe-dream",
-  "see-dream",
-  "state",
 ] as const;
 
 const transparentHeaderOptions = {

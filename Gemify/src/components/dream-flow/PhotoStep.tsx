@@ -1,7 +1,5 @@
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 
@@ -12,16 +10,24 @@ import {
   ArrowRightIcon,
   HintRow,
   ImageIcon,
-  ScreenHeader,
   ScreenScaffold,
 } from "@/shared/components";
 import { colors } from "@/theme/colors";
 import { layout, pressed, radius, shadowStyle, spacing } from "@/theme/theme";
 
-/** Same night-sky art as the describe-dream step, for a continuous flow. */
-const ENTERING_BACKGROUND = require("../../assets/dreams/entering.png");
+import { DreamNameLabel } from "./DreamNameLabel";
+import { StepRow } from "./transition";
 
-function GalleryGlyph({ color = colors.primary, size = 22 }: { color?: string; size?: number }) {
+/** The picked photo comes into view rather than popping in. */
+const PHOTO_FADE_MS = 400;
+
+function GalleryGlyph({
+  color = colors.primary,
+  size = 22,
+}: {
+  color?: string;
+  size?: number;
+}) {
   return (
     <Svg height={size} viewBox="0 0 24 24" width={size}>
       <Path
@@ -41,7 +47,13 @@ function GalleryGlyph({ color = colors.primary, size = 22 }: { color?: string; s
   );
 }
 
-function CameraGlyph({ color = colors.primary, size = 22 }: { color?: string; size?: number }) {
+function CameraGlyph({
+  color = colors.primary,
+  size = 22,
+}: {
+  color?: string;
+  size?: number;
+}) {
   return (
     <Svg height={size} viewBox="0 0 24 24" width={size}>
       <Path
@@ -51,19 +63,32 @@ function CameraGlyph({ color = colors.primary, size = 22 }: { color?: string; si
         strokeLinejoin="round"
         strokeWidth={1.7}
       />
-      <Circle cx={12} cy={12.6} fill="none" r={3.1} stroke={color} strokeWidth={1.7} />
+      <Circle
+        cx={12}
+        cy={12.6}
+        fill="none"
+        r={3.1}
+        stroke={color}
+        strokeWidth={1.7}
+      />
     </Svg>
   );
 }
 
-export default function SeeDreamScreen() {
-  const router = useRouter();
+export function PhotoStep({
+  name,
+  onChangePhoto,
+  onContinue,
+  onSkip,
+  photoUri,
+}: {
+  name: string;
+  onChangePhoto: (uri: string) => void;
+  onContinue: () => void;
+  onSkip: () => void;
+  photoUri: string | null;
+}) {
   const { phone } = useLayoutSize();
-  const { name, description } = useLocalSearchParams<{
-    name?: string;
-    description?: string;
-  }>();
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
 
   const pickPhoto = async (source: "camera" | "library") => {
     try {
@@ -85,40 +110,30 @@ export default function SeeDreamScreen() {
               quality: 0.8,
             });
       if (!result.canceled && result.assets[0]) {
-        setPhotoUri(result.assets[0].uri);
+        onChangePhoto(result.assets[0].uri);
       }
     } catch (cause) {
       console.error("Failed to pick the dream image", cause);
     }
   };
 
-  const goNext = (uri: string | null) => {
-    router.navigate({
-      pathname: "/state",
-      params: {
-        name: name ?? "",
-        description: description ?? "",
-        photoUri: uri ?? "",
-      },
-    });
-  };
-
   return (
-    <>
-      <ScreenHeader asStackHeader />
-      <ScreenScaffold
-        backgroundImage={ENTERING_BACKGROUND}
-        contentStyle={[styles.content, phone && styles.contentPhone]}
-        overlayOpacity={0.45}
-        topInset
-      >
+    <ScreenScaffold
+      contentStyle={[styles.content, phone && styles.contentPhone]}
+      style={styles.screen}
+      topInset
+    >
+      <StepRow row={0} style={styles.row}>
+        <DreamNameLabel name={name} />
         <AppText align="center" variant="screenTitle">
           See your dream
         </AppText>
         <AppText align="center" style={styles.subtitle} variant="subtitle">
           Add an image of the life you&rsquo;re creating.
         </AppText>
+      </StepRow>
 
+      <StepRow row={1} style={styles.row}>
         <Pressable
           accessibilityLabel={photoUri ? "Change the photo" : "Add a photo"}
           accessibilityRole="button"
@@ -130,7 +145,12 @@ export default function SeeDreamScreen() {
           ]}
         >
           {photoUri ? (
-            <Image contentFit="cover" source={{ uri: photoUri }} style={styles.photo} />
+            <Image
+              contentFit="cover"
+              source={{ uri: photoUri }}
+              style={styles.photo}
+              transition={PHOTO_FADE_MS}
+            />
           ) : (
             <View style={styles.photoPlaceholder}>
               <ImageIcon
@@ -144,58 +164,55 @@ export default function SeeDreamScreen() {
             </View>
           )}
         </Pressable>
+      </StepRow>
 
-        <View style={styles.sourceRow}>
+      <StepRow row={2} style={styles.sourceRow}>
+        <AppButton
+          icon={<GalleryGlyph />}
+          iconPosition="before"
+          label="Choose from gallery"
+          onPress={() => pickPhoto("library")}
+          style={[styles.sourceButton, phone && styles.sourceButtonPhone]}
+          variant="secondary"
+        />
+        {Platform.OS !== "web" ? (
           <AppButton
-            icon={<GalleryGlyph />}
+            icon={<CameraGlyph />}
             iconPosition="before"
-            label="Choose from gallery"
-            onPress={() => pickPhoto("library")}
+            label="Take a photo"
+            onPress={() => pickPhoto("camera")}
             style={[styles.sourceButton, phone && styles.sourceButtonPhone]}
             variant="secondary"
           />
-          {Platform.OS !== "web" ? (
-            <AppButton
-              icon={<CameraGlyph />}
-              iconPosition="before"
-              label="Take a photo"
-              onPress={() => pickPhoto("camera")}
-              style={[
-                styles.sourceButton,
-                phone && styles.sourceButtonPhone,
-              ]}
-              variant="secondary"
-            />
-          ) : null}
-        </View>
+        ) : null}
+      </StepRow>
 
-        {/* A full button row for a feature that does not exist yet. */}
-        {phone ? null : (
-          <>
-            <HintRow
-              style={styles.hint}
-              text="Choose an image that makes your future feel real."
-            />
-          </>
-        )}
+      {/* A full button row for a feature that does not exist yet. */}
+      {phone ? null : (
+        <StepRow row={3} style={styles.row}>
+          <HintRow
+            style={styles.hint}
+            text="Choose an image that makes your future feel real."
+          />
+        </StepRow>
+      )}
 
-        <AppButton
-          label="Skip for now"
-          onPress={() => goNext(null)}
-          variant="ghost"
-        />
+      <StepRow row={3}>
+        <AppButton label="Skip for now" onPress={onSkip} variant="ghost" />
+      </StepRow>
 
+      <StepRow row={4} style={styles.row}>
         <AppButton
           disabled={photoUri === null}
           icon={<ArrowRightIcon color={colors.textOnPrimary} />}
           label="Continue"
-          onPress={() => goNext(photoUri)}
+          onPress={onContinue}
           size="lg"
           style={styles.continueButton}
           variant="primary"
         />
-      </ScreenScaffold>
-    </>
+      </StepRow>
+    </ScreenScaffold>
   );
 }
 
@@ -231,7 +248,12 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
     maxWidth: 420,
     overflow: "hidden",
-    ...shadowStyle({ color: colors.primary, elevation: 10, opacity: 0.35, radius: 22 }),
+    ...shadowStyle({
+      color: colors.primary,
+      elevation: 10,
+      opacity: 0.35,
+      radius: 22,
+    }),
     width: "86%",
   },
   /** 346 x 443 pt at 402 pt wide leaves no room for the buttons below. */
@@ -244,6 +266,12 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: spacing.md,
     justifyContent: "center",
+  },
+  row: {
+    alignSelf: "stretch",
+  },
+  screen: {
+    backgroundColor: colors.transparent,
   },
   sourceButton: {
     flex: 1,
