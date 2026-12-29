@@ -71,34 +71,37 @@ function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+/** "5 days", "3 weeks", "2 months": a long gap reads as a span, not a tally. */
+function idleSpan(days: number): string {
+  if (days < 14) return plural(days, "day");
+  if (days < 60) return plural(Math.floor(days / 7), "week");
+  return plural(Math.floor(days / 30), "month");
+}
+
 function copyFor(
   level: FogLevel,
   lifting: boolean,
 ): { eyebrow: string; title: string; body: string } {
   if (lifting) {
     return level === 0
-      ? {
-          body: "Your road is clear again.",
-          eyebrow: "Fog lifted",
-          title: "The way ahead is clear",
-        }
+      ? { body: "Keep the pace.", eyebrow: "Fog lifted", title: "Your road is clear" }
       : {
-          body: "One more quest or habit and the road is clear.",
+          body: "One more quest or habit clears it.",
           eyebrow: "Fog thinning",
-          title: "Half the fog lifted",
+          title: "Half the fog is gone",
         };
   }
   if (level === 2) {
     return {
-      body: "One step — a quest or a habit — lifts half of it.",
+      body: "One quest or habit clears half.",
       eyebrow: "Thick fog",
-      title: "The road is lost",
+      title: "Fog on your road",
     };
   }
   return {
-    body: "One step — a quest or a habit — clears it.",
+    body: "One quest or habit clears it.",
     eyebrow: "Light fog",
-    title: "Mist on the road",
+    title: "Mist on your road",
   };
 }
 
@@ -177,7 +180,7 @@ export function JourneyFogCard({
           <FogGauge level={level} lifting={lifting} />
           {showIdle ? (
             <AppText color={colors.textSecondary} numberOfLines={1} variant="caption">
-              {`${plural(idleDays ?? 0, "day")} without a step`}
+              {`Quiet for ${idleSpan(idleDays ?? 0)}`}
             </AppText>
           ) : null}
         </View>
@@ -240,7 +243,7 @@ export function JourneyFogCard({
         <AppText color={colors.textSecondary} variant="bodySmall">
           {showIdle ? (
             <AppText color={colors.fogWisp} variant="labelStrong">
-              {`${plural(idleDays ?? 0, "day")} without a step. `}
+              {`Quiet for ${idleSpan(idleDays ?? 0)}. `}
             </AppText>
           ) : null}
           {body}
@@ -280,7 +283,8 @@ const styles = StyleSheet.create({
     right: spacing.md + spacing.xs,
   },
   card: {
-    backgroundColor: withOpacity(colors.background, 0.88),
+    // Opaque: map labels must not show through the message.
+    backgroundColor: colors.backgroundSoft,
     borderColor: withOpacity(colors.fogWisp, 0.18),
     borderRadius: radius.card,
     borderWidth: 1,
@@ -293,7 +297,7 @@ const styles = StyleSheet.create({
   },
   pill: {
     alignItems: "center",
-    backgroundColor: withOpacity(colors.background, 0.88),
+    backgroundColor: colors.backgroundSoft,
     borderColor: withOpacity(colors.fogWisp, 0.22),
     borderRadius: radius.round,
     borderWidth: 1,

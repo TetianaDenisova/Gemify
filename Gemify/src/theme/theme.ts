@@ -338,6 +338,10 @@ export const controls = {
       paddingHorizontal: 22,
     },
   },
+  /** Single-line form field (AppInput, dropdown selects). */
+  field: {
+    minHeight: 58,
+  },
   iconButton: {
     sm: 48,
     md: 56,

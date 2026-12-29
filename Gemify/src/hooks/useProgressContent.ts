@@ -19,6 +19,7 @@ import {
   getHabitsByDream,
   getHabitScheduleDays,
   getMilestones,
+  getQuestMisses,
   getQuestsByDream,
   getQuestsForActiveDreams,
   getTimelineMoments,
@@ -28,6 +29,7 @@ import {
   type HabitCompletionRecord,
   type Milestone,
   type Quest,
+  type QuestMiss,
   type TimelineMoment,
 } from "@/db";
 import {
@@ -84,8 +86,9 @@ async function loadHabitProgress(habits: Habit[]): Promise<HabitProgress[]> {
   );
 }
 
-function weekBuckets(): Bucket[] {
-  const monday = startOfWeek(new Date());
+/** The seven days of the week `weeksAgo` weeks before this one. */
+function weekBuckets(weeksAgo = 0): Bucket[] {
+  const monday = addDays(startOfWeek(new Date()), -7 * weeksAgo);
   return Array.from({ length: 7 }, (_, index) => {
     const day = addDays(monday, index);
     const key = toDateKey(day);
@@ -123,6 +126,19 @@ function sixMonthBuckets(): Bucket[] {
       start: toDateKey(first),
     };
   });
+}
+
+/**
+ * Missed quest days within the 6-month history, limited to `quests` (so each
+ * view only counts misses of the quests it shows).
+ */
+async function loadQuestMisses(quests: Quest[]): Promise<QuestMiss[]> {
+  const ids = new Set(quests.map((quest) => quest.id));
+  const misses = await getQuestMisses(
+    sixMonthBuckets()[0].start,
+    toDateKey(new Date()),
+  );
+  return misses.filter((miss) => ids.has(miss.questId));
 }
 
 /** Date-only part of a quest's completion timestamp, or null. */
@@ -205,20 +221,34 @@ function datesInRange(start: string, end: string, today: string): string[] {
   return dates;
 }
 
-/** Per-bucket completion rate of due quests and scheduled habit occurrences. */
-function completionRange(
-  quests: Quest[],
-  habits: HabitProgress[],
-  buckets: Bucket[],
-  key: string,
-  label: string,
-  eyebrow: string,
-): FulfillmentRange {
-  let rangeDone = 0;
-  let rangeTotal = 0;
-  const today = toDateKey(new Date());
+type Counts = { done: number; total: number };
 
-  const points = buckets.map((bucket) => {
+const percentOf = ({ done, total }: Counts) =>
+  total > 0 ? Math.round((done / total) * 100) : 0;
+
+/**
+ * Counts, for any bucket, the due quests and scheduled habit occurrences in
+ * it (up to today) and how many of them were done.
+ */
+function completionCounter(
+  quests: Quest[],
+  misses: QuestMiss[],
+  habits: HabitProgress[],
+): (bucket: Bucket) => Counts {
+  const today = toDateKey(new Date());
+  const scheduledOn = new Map(
+    quests.map((quest) => [quest.id, quest.scheduledDate]),
+  );
+  const habitDone = habits.map(
+    ({ completions }) =>
+      new Set(
+        completions
+          .filter((record) => record.status === "done")
+          .map((record) => record.date),
+      ),
+  );
+
+  return (bucket) => {
     const scheduled = quests.filter(
       (quest) =>
         quest.scheduledDate !== null &&
@@ -227,72 +257,188 @@ function completionRange(
         quest.scheduledDate <= today,
     );
     const questDone = scheduled.filter((quest) => quest.isDone).length;
+    // Days a quest was left undone and then moved: still due that day, never
+    // done on it. Skipped if the quest was later moved back onto that day,
+    // where `scheduled` already counts it.
+    const missed = misses.filter(
+      (miss) =>
+        miss.date >= bucket.start &&
+        miss.date <= bucket.end &&
+        scheduledOn.get(miss.questId) !== miss.date,
+    ).length;
 
-    let habitDone = 0;
-    let habitTotal = 0;
+    let done = questDone;
+    let total = scheduled.length + missed;
     const dates = datesInRange(bucket.start, bucket.end, today);
-    for (const { completions, scheduleDays, trackingStart } of habits) {
-      const doneDates = new Set(
-        completions
-          .filter((record) => record.status === "done")
-          .map((record) => record.date),
-      );
+    habits.forEach(({ scheduleDays, trackingStart }, index) => {
       for (const dateKey of dates) {
         if (dateKey < trackingStart) continue;
         const date = new Date(`${dateKey}T12:00:00`);
         const weekday = (date.getDay() + 6) % 7;
         if (scheduleDays.length > 0 && !scheduleDays.includes(weekday)) continue;
-        habitTotal += 1;
-        if (doneDates.has(dateKey)) habitDone += 1;
+        total += 1;
+        if (habitDone[index].has(dateKey)) done += 1;
       }
-    }
+    });
+    return { done, total };
+  };
+}
 
-    const done = questDone + habitDone;
-    const total = scheduled.length + habitTotal;
-    rangeDone += done;
-    rangeTotal += total;
-    return {
-      current: bucket.start <= today && today <= bucket.end,
-      key: bucket.key,
-      label: bucket.label,
-      percent: total > 0 ? Math.round((done / total) * 100) : 0,
-    };
-  });
+function sumCounts(counts: readonly Counts[]): Counts {
+  return counts.reduce(
+    (sum, { done, total }) => ({ done: sum.done + done, total: sum.total + total }),
+    { done: 0, total: 0 },
+  );
+}
+
+function activitiesCaption({ done, total }: Counts): string {
+  return `${done} of ${total} activities completed`;
+}
+
+/** Per-bucket completion rate of due quests and scheduled habit occurrences. */
+function completionRange(
+  count: (bucket: Bucket) => Counts,
+  buckets: Bucket[],
+  key: string,
+  label: string,
+  eyebrow: string,
+): FulfillmentRange {
+  const today = toDateKey(new Date());
+  const counts = buckets.map(count);
+  const range = sumCounts(counts);
 
   return {
     key,
     label,
-    points,
+    points: buckets.map((bucket, index) => ({
+      current: bucket.start <= today && today <= bucket.end,
+      future: bucket.start > today,
+      key: bucket.key,
+      label: bucket.label,
+      percent: percentOf(counts[index]),
+      tracked: counts[index].total > 0,
+    })),
     summary: {
       eyebrow,
-      percent: rangeTotal > 0 ? Math.round((rangeDone / rangeTotal) * 100) : 0,
-      caption: `${rangeDone} of ${rangeTotal} activities completed`,
+      percent: percentOf(range),
+      caption: activitiesCaption(range),
     },
   };
 }
 
-function completionTab(quests: Quest[], habits: HabitProgress[]): FulfillmentTab {
+/** "Dec 28 – Jan 3" / "Dec 21 – 27". */
+function weekSpanLabel(week: Bucket[]): string {
+  const first = new Date(`${week[0].start}T12:00:00`);
+  const last = new Date(`${week[6].start}T12:00:00`);
+  const start = first.toLocaleDateString("en-US", { day: "numeric", month: "short" });
+  const end =
+    first.getMonth() === last.getMonth()
+      ? String(last.getDate())
+      : last.toLocaleDateString("en-US", { day: "numeric", month: "short" });
+  return `${start} – ${end}`;
+}
+
+function weekTitle(weeksAgo: number): string {
+  if (weeksAgo === 0) return "This week";
+  if (weeksAgo === 1) return "Last week";
+  return `${weeksAgo} weeks ago`;
+}
+
+/**
+ * This week and the weeks before it, newest first, back to the start of the
+ * loaded history and no further than the oldest week with anything due. Each
+ * day carries the same weekday of the week before as its ghost bar.
+ */
+function completionWeeks(count: (bucket: Bucket) => Counts): FulfillmentRange[] {
+  const today = toDateKey(new Date());
+  const historyStart = sixMonthBuckets()[0].start;
+  const weeks: { buckets: Bucket[]; counts: Counts[] }[] = [];
+  for (let weeksAgo = 0; ; weeksAgo += 1) {
+    const buckets = weekBuckets(weeksAgo);
+    if (buckets[6].end < historyStart) break;
+    weeks.push({ buckets, counts: buckets.map(count) });
+  }
+
+  let oldest = 0;
+  weeks.forEach((week, index) => {
+    if (week.counts.some(({ total }) => total > 0)) oldest = index;
+  });
+
+  return weeks.slice(0, oldest + 1).map(({ buckets, counts }, weeksAgo) => {
+    const previous = weeks[weeksAgo + 1]?.counts;
+    const range = sumCounts(counts);
+
+    let comparison: string | undefined;
+    if (previous && sumCounts(previous).total > 0) {
+      if (weeksAgo === 0) {
+        // Like for like: last week up to the same weekday as today.
+        const todayIndex = buckets.findIndex((bucket) => bucket.start === today);
+        const throughToday = previous.slice(0, todayIndex + 1);
+        const weekday = new Date(`${today}T12:00:00`).toLocaleDateString(
+          "en-US",
+          { weekday: "long" },
+        );
+        comparison =
+          todayIndex === 6
+            ? `Last week: ${percentOf(sumCounts(previous))}%`
+            : `Last week by ${weekday}: ${percentOf(sumCounts(throughToday))}%`;
+      } else {
+        comparison = `Week before: ${percentOf(sumCounts(previous))}%`;
+      }
+    }
+
+    return {
+      key: "week",
+      label: "Week",
+      period: { title: weekTitle(weeksAgo), subtitle: weekSpanLabel(buckets) },
+      points: buckets.map((bucket, index) => ({
+        current: bucket.start === today,
+        future: bucket.start > today,
+        key: bucket.key,
+        label: bucket.start === today ? "Today" : bucket.label,
+        percent: percentOf(counts[index]),
+        previousPercent:
+          previous && previous[index].total > 0
+            ? percentOf(previous[index])
+            : undefined,
+        tracked: counts[index].total > 0,
+      })),
+      summary: {
+        eyebrow: "Weekly Average",
+        percent: percentOf(range),
+        caption: activitiesCaption(range),
+        comparison,
+      },
+    };
+  });
+}
+
+function completionTab(
+  quests: Quest[],
+  misses: QuestMiss[],
+  habits: HabitProgress[],
+): FulfillmentTab {
+  const count = completionCounter(quests, misses, habits);
+  const weeks = completionWeeks(count);
   return {
     key: "daily",
     label: "Quest & Habit Completion",
     chart: "bars",
     ranges: [
+      weeks[0],
+      completionRange(count, monthBuckets(), "month", "Month", "Monthly Average"),
       completionRange(
-        quests, habits, weekBuckets(), "week", "Week", "Weekly Average",
-      ),
-      completionRange(
-        quests, habits, monthBuckets(), "month", "Month", "Monthly Average",
-      ),
-      completionRange(
-        quests, habits, sixMonthBuckets(), "6months", "6 Months", "6-Month Average",
+        count, sixMonthBuckets(), "6months", "6 Months", "6-Month Average",
       ),
     ],
+    weeks,
   };
 }
 
 /** General activity statistics across all active dreams. */
 export function useProgressStatsContent() {
   const [quests, setQuests] = useState<Quest[]>([]);
+  const [misses, setMisses] = useState<QuestMiss[]>([]);
   const [habits, setHabits] = useState<HabitProgress[]>([]);
   const [forecasts, setForecasts] = useState<DreamForecastEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -305,10 +451,14 @@ export function useProgressStatsContent() {
         getHabits(),
       ]);
       const activeDreamIds = new Set(dreams.map((dream) => dream.id));
-      const habitProgress = await loadHabitProgress(
-        habitList.filter((habit) => activeDreamIds.has(habit.dreamId)),
-      );
+      const [habitProgress, missList] = await Promise.all([
+        loadHabitProgress(
+          habitList.filter((habit) => activeDreamIds.has(habit.dreamId)),
+        ),
+        loadQuestMisses(questList),
+      ]);
       setQuests(questList);
+      setMisses(missList);
       setHabits(habitProgress);
       const dreamForecasts = await Promise.all(
         dreams.map(async (dream) => {
@@ -346,14 +496,14 @@ export function useProgressStatsContent() {
     () => ({
       title: "Progress",
       forecasts,
-      fulfillmentTabs: [completionTab(quests, habits)],
+      fulfillmentTabs: [completionTab(quests, misses, habits)],
       hasChartData:
         quests.some((quest) => quest.isDone && quest.scheduledDate !== null) ||
         habits.some(({ completions }) =>
           completions.some((record) => record.status === "done"),
         ),
     }),
-    [forecasts, habits, quests],
+    [forecasts, habits, misses, quests],
   );
 
   return { content, loading, refresh };
@@ -493,6 +643,7 @@ export function useProgressContent(
   const [dreams, setDreams] = useState<Dream[]>([]);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [quests, setQuests] = useState<Quest[]>([]);
+  const [misses, setMisses] = useState<QuestMiss[]>([]);
   const [habits, setHabits] = useState<HabitProgress[]>([]);
   const [moments, setMoments] = useState<ProgressTimelineMoment[]>([]);
   // Built in refresh(), not in the memo below: projecting reads and writes
@@ -518,6 +669,7 @@ export function useProgressContent(
       if (!resolved) {
         setMilestones([]);
         setQuests([]);
+        setMisses([]);
         setHabits([]);
         setMoments([]);
         setForecast(null);
@@ -530,9 +682,13 @@ export function useProgressContent(
           getTimelineMoments(resolved.id),
           getHabitsByDream(resolved.id),
         ]);
-      const habitProgress = await loadHabitProgress(habitList);
+      const [habitProgress, missList] = await Promise.all([
+        loadHabitProgress(habitList),
+        loadQuestMisses(questList),
+      ]);
       setMilestones(milestoneList);
       setQuests(questList);
+      setMisses(missList);
       setHabits(habitProgress);
       setMoments(momentList.map(toProgressMoment));
       setForecast(await projectForecast(resolved.id, questList, milestoneList));
@@ -594,7 +750,7 @@ export function useProgressContent(
             ),
           ],
         },
-        completionTab(quests, habits),
+        completionTab(quests, misses, habits),
       ],
       overallLabel: "Overall Goal Progress",
       hasChartData:
@@ -603,7 +759,7 @@ export function useProgressContent(
           completions.some((record) => record.status === "done"),
         ),
     };
-  }, [dreams, forecast, habits, moments, quests, weights]);
+  }, [dreams, forecast, habits, misses, moments, quests, weights]);
 
   return { content, dreamId, loading, refresh };
 }

@@ -78,11 +78,11 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
   const router = useRouter();
   const { compact } = useLayoutSize();
 
-  // The block the user brought into the focus card, remembered per day —
-  // until they choose, the day focuses its default block.
-  const [openChoice, setOpenChoice] = useState<{
+  // The other blocks the user opened in place, remembered per day. The focus
+  // card itself always stays on the day's current block.
+  const [expanded, setExpanded] = useState<{
     date: string;
-    key: string | null;
+    keys: ReadonlySet<string>;
   } | null>(null);
   const [pickerBlockKey, setPickerBlockKey] = useState<string | null>(null);
   const selectedDate = useMemo(() => new Date(`${date}T12:00:00`), [date]);
@@ -217,8 +217,9 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
     pathBlocks.find((block) => block.items.length > 0)?.key ??
     pathBlocks[0]?.key ??
     null;
-  const focusKey =
-    (openChoice?.date === dateKey ? openChoice.key : null) ?? defaultOpenKey;
+  const focusKey = defaultOpenKey;
+  const expandedKeys: ReadonlySet<string> =
+    expanded?.date === dateKey ? expanded.keys : new Set();
   const focusBlock = pathBlocks.find((block) => block.key === focusKey);
 
   // Timed blocks in clock order, the flexible one last.
@@ -237,8 +238,8 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
   // Today, the blocks the clock has moved past fold into "left behind";
   // every other day lists all of its blocks.
   const behindToday = (block: DayBlock) => isToday && block.passed;
-  // The open block stays in its place in the day, accordion-style: the
-  // collapsed rows before it, the open card, then the rows after it.
+  // The focus card stays in its place in the day: the rows before it, the
+  // card, then the rows after it.
   const listedBlocks = ordered.filter(
     (block) => block.key === focusKey || !behindToday(block),
   );
@@ -275,12 +276,17 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
     }
     setPickerAddedIds(new Set());
     setPickerBlockKey(blockKey);
-    setOpenChoice({ date: dateKey, key: blockKey });
+    if (blockKey !== focusKey) {
+      setExpanded({ date: dateKey, keys: new Set(expandedKeys).add(blockKey) });
+    }
     setQuestPickerOpen(true);
   };
 
-  const selectBlock = (blockKey: string) =>
-    setOpenChoice({ date: dateKey, key: blockKey });
+  const toggleBlock = (blockKey: string) => {
+    const keys = new Set(expandedKeys);
+    if (!keys.delete(blockKey)) keys.add(blockKey);
+    setExpanded({ date: dateKey, keys });
+  };
   // A day that has passed offers no "+ Add" on its empty rows.
   const addQuestToBlock = isPastDay
     ? undefined
@@ -499,8 +505,9 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
           <View style={styles.sections}>
             <DayBlockList
               blocks={blocksBefore}
+              expandedKeys={expandedKeys}
               onAddQuest={addQuestToBlock}
-              onSelect={selectBlock}
+              onToggle={toggleBlock}
             />
             <DayFocusCard
               block={focusBlock}
@@ -516,8 +523,9 @@ export function DayPlanView({ date, onSelectDate, onSelectMode }: DayPlanViewPro
             />
             <DayBlockList
               blocks={blocksAfter}
+              expandedKeys={expandedKeys}
               onAddQuest={addQuestToBlock}
-              onSelect={selectBlock}
+              onToggle={toggleBlock}
             />
             <LeftBehind key={dateKey} items={leftBehindItems} />
           </View>

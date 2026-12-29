@@ -44,6 +44,7 @@ export const SYNC_TABLES: readonly SyncTableSpec[] = [
     name: "milestone_rewards",
   },
   { foreignKeys: { milestone_id: "milestones" }, name: "quests" },
+  { foreignKeys: { quest_id: "quests" }, name: "quest_misses" },
   { foreignKeys: { milestone_id: "milestones" }, name: "ideas" },
   { foreignKeys: { dream_id: "dreams" }, name: "habits" },
   { foreignKeys: { habit_id: "habits" }, name: "habit_schedule_days" },

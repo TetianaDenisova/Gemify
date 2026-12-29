@@ -114,6 +114,12 @@ export type MilestoneReward = {
 // Quests & ideas
 // ---------------------------------------------------------------------------
 
+/** A past day a quest was due, left undone, and then moved off. */
+export type QuestMiss = {
+  date: string;
+  questId: number;
+};
+
 /** A quest is a single actionable item — the unit of both doing and planning. */
 export type Quest = {
   id: number;

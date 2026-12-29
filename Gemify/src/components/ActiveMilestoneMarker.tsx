@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import type { StyleProp, ViewStyle } from "react-native";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, {
   cancelAnimation,
@@ -23,7 +24,7 @@ import Svg, {
 
 import { AppText, ProgressBar } from "@/shared/components";
 import { colors } from "@/theme/colors";
-import { fonts, withOpacity } from "@/theme/theme";
+import { fonts, textGlow, withOpacity } from "@/theme/theme";
 
 // NOTE: These pieces render inside the zoomable journey-map canvas, so their
 // sizes follow the ring (the board's coordinate space) rather than the app
@@ -46,9 +47,10 @@ const REFLECTION_WIDTH_RATIO = 0.22;
 const REFLECTION_HEIGHT_RATIO = 0.11;
 const REFLECTION_CENTER_Y_RATIO = 0.43;
 
-const CARD_WIDTH = 170;
-const CARD_GAP = 3;
-const CARD_EDGE_PADDING = 6;
+/** Space before the text: the label box starts 18px inside the ring art (as
+ * the plain labels do), so this clears the stone's rim. */
+const LABEL_GAP = 22;
+const PROGRESS_WIDTH = 96;
 
 type RingSize = { ringHeight: number; ringWidth: number };
 
@@ -260,84 +262,55 @@ export function ActiveMilestoneKey({ ringHeight, ringWidth }: RingSize) {
   );
 }
 
-export type ActiveMilestoneCardProps = {
-  /** The milestone group's left edge on the map, to keep the card on screen. */
-  groupLeft: number;
-  /** The milestone group's top edge on the map, to keep the card on the map. */
-  groupTop: number;
-  groupWidth: number;
-  /** The map's height: a card that would run past it goes above the key. */
-  mapHeight: number;
+export type ActiveMilestoneLabelProps = {
   onPress: () => void;
   questProgress?: { completed: number; total: number } | null;
-  ringHeight: number;
-  ringWidth: number;
+  /** Which side of the stone the label sits on — the milestone's own label side. */
+  side: "left" | "right";
+  /** Absolute placement beside the ring, from the milestone's label layout. */
+  style?: StyleProp<ViewStyle>;
   title: string;
-  visibleLeft: number;
-  visibleRight: number;
 };
 
 /**
- * Title and quest progress on a dark gold-rimmed card under the stone — or
- * above the key when the stone sits too close to the map's bottom edge.
+ * The active step's own label: a glowing title with its quest progress,
+ * beside the stone where its plain label would be — so it never covers a
+ * neighbouring milestone.
  */
-export function ActiveMilestoneCard({
-  groupLeft,
-  groupTop,
-  groupWidth,
-  mapHeight,
+export function ActiveMilestoneLabel({
   onPress,
   questProgress,
-  ringHeight,
-  ringWidth,
+  side,
+  style,
   title,
-  visibleLeft,
-  visibleRight,
-}: ActiveMilestoneCardProps) {
-  const [cardHeight, setCardHeight] = useState(0);
-  const belowTop = ringHeight + CARD_GAP;
-  const fitsBelow =
-    groupTop + belowTop + cardHeight <= mapHeight - CARD_EDGE_PADDING;
-  const keyHeight = ringWidth * KEY_WIDTH_RATIO * KEY_ASPECT;
-  const keyTop = ringHeight * KEY_BOTTOM_RATIO - keyHeight - KEY_BOB_DISTANCE;
-  const cardTop = fitsBelow
-    ? belowTop
-    : Math.max(
-        keyTop - CARD_GAP - cardHeight,
-        CARD_EDGE_PADDING - groupTop,
-      );
-  const centeredLeft = groupLeft + (groupWidth - CARD_WIDTH) / 2;
-  const maxLeft = Math.max(
-    visibleLeft + CARD_EDGE_PADDING,
-    visibleRight - CARD_WIDTH - CARD_EDGE_PADDING,
-  );
-  const cardLeft =
-    Math.min(Math.max(centeredLeft, visibleLeft + CARD_EDGE_PADDING), maxLeft) -
-    groupLeft;
+}: ActiveMilestoneLabelProps) {
+  const isLeft = side === "left";
   const showProgress = questProgress != null && questProgress.total > 0;
 
   return (
     <Pressable
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.card,
-        { left: cardLeft, top: cardTop },
-        pressed && styles.cardPressed,
+        styles.label,
+        isLeft ? styles.labelLeft : styles.labelRight,
+        style,
+        pressed && styles.labelPressed,
       ]}
     >
-      <AppText style={styles.cardTitle}>{title}</AppText>
+      <AppText style={[styles.labelTitle, isLeft && styles.textRight]}>
+        {title}
+      </AppText>
       {showProgress ? (
         <>
           <ProgressBar
-            height={5}
-            style={styles.cardProgress}
+            height={4}
+            style={styles.labelProgress}
             trackColor={withOpacity(colors.primary, 0.18)}
             value={(questProgress.completed / questProgress.total) * 100}
           />
-          <AppText style={styles.cardCaption}>
+          <AppText style={[styles.labelCaption, isLeft && styles.textRight]}>
             {questProgress.completed} of {questProgress.total} quests
           </AppText>
         </>
@@ -354,33 +327,43 @@ const styles = StyleSheet.create({
   layer: {
     position: "absolute",
   },
-  card: {
+  /** Spans the ring's height and centres its lines, like the phone labels. */
+  label: {
     position: "absolute",
-    width: CARD_WIDTH,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: withOpacity(colors.primary, 0.6),
-    backgroundColor: withOpacity(colors.background, 0.8),
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
   },
-  cardPressed: {
+  labelLeft: {
+    alignItems: "flex-end",
+    paddingRight: LABEL_GAP,
+  },
+  labelRight: {
+    alignItems: "flex-start",
+    paddingLeft: LABEL_GAP,
+  },
+  labelPressed: {
     opacity: 0.8,
   },
-  cardTitle: {
+  labelTitle: {
     color: colors.primaryBright,
     fontFamily: fonts.serif,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
-    lineHeight: 17,
+    lineHeight: 18,
+    ...textGlow(colors.primaryGlow, 8),
   },
-  cardProgress: {
+  labelProgress: {
     marginTop: 6,
+    width: PROGRESS_WIDTH,
   },
-  cardCaption: {
+  labelCaption: {
     marginTop: 4,
     color: colors.textSecondary,
     fontSize: 11,
     lineHeight: 14,
+  },
+  textRight: {
+    textAlign: "right",
   },
 });

@@ -10,7 +10,13 @@ import {
 } from "react-native";
 
 import { colors } from "@/theme/colors";
-import { inputFocusReset, radius, spacing, typography } from "@/theme/theme";
+import {
+  controls,
+  inputFocusReset,
+  radius,
+  spacing,
+  typography,
+} from "@/theme/theme";
 
 import { AppText } from "./AppText";
 
@@ -104,7 +110,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flexDirection: "row",
     gap: spacing.sm,
-    minHeight: 58,
+    minHeight: controls.field.minHeight,
     paddingHorizontal: spacing.md,
   },
   fieldFocused: {

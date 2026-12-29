@@ -15,7 +15,6 @@ import Svg, {
   Defs,
   Ellipse,
   LinearGradient,
-  Mask,
   RadialGradient,
   Rect,
   Stop,
@@ -25,16 +24,17 @@ import type { FogLevel } from "@/domain/fog";
 import { colors } from "@/theme/colors";
 
 /** How much of the full fog each level shows (thick = the whole veil). */
-const LEVEL_DENSITY: Record<FogLevel, number> = { 0: 0, 1: 0.42, 2: 1 };
+export const FOG_LEVEL_DENSITY: Record<FogLevel, number> = { 0: 0, 1: 0.42, 2: 1 };
 /** Veil opacity at the top of the map and where it starts to thin out. */
-const VEIL_TOP_OPACITY = 0.86;
-const VEIL_FADE_OPACITY = 0.8;
+const VEIL_TOP_OPACITY = 0.78;
+const VEIL_FADE_OPACITY = 0.55;
 /** Shortest band over which the veil thins out to nothing. */
 const MIN_FADE_BAND = 80;
-/** The active milestone glimmers through: this much of the veil is cleared. */
-const FOCUS_CLEARING = 0.55;
-const FOCUS_RADIUS_X = 0.3;
-const FOCUS_RADIUS_Y = 0.2;
+/**
+ * The veil starts thinning this far (px) above the active milestone, so it
+ * glimmers through a lighter haze instead of a cut-out hole.
+ */
+const FOCUS_FADE_LEAD = 240;
 /** Wisps: one per this many px of fog, within the bounds below. */
 const WISP_SPACING = 160;
 const MIN_WISPS = 3;
@@ -46,10 +46,10 @@ const WISP_DRIFT = 26;
 const WISP_MIN_PERIOD = 15000;
 /** How far the wisps part to the sides while the fog lifts. */
 const WISP_PART_DISTANCE = 240;
-const FADE_IN_MS = 900;
+export const FOG_FADE_IN_MS = 900;
 /** The lifting: a short beat on the old fog, then it thins and parts. */
-const LIFT_DELAY_MS = 500;
-const LIFT_MS = 2600;
+export const FOG_LIFT_DELAY_MS = 500;
+export const FOG_LIFT_MS = 2600;
 const REFORM_MS = 1800;
 
 export type JourneyFogProps = {
@@ -191,26 +191,26 @@ export function JourneyFog({
   const parting = useSharedValue(0);
 
   useEffect(() => {
-    const target = LEVEL_DENSITY[level];
+    const target = FOG_LEVEL_DENSITY[level];
     if (reducedMotion) {
       density.value = target;
       parting.value = 0;
       return;
     }
     if (liftedFrom === null) {
-      density.value = withTiming(target, { duration: FADE_IN_MS });
+      density.value = withTiming(target, { duration: FOG_FADE_IN_MS });
       return;
     }
-    density.value = LEVEL_DENSITY[liftedFrom];
+    density.value = FOG_LEVEL_DENSITY[liftedFrom];
     density.value = withDelay(
-      LIFT_DELAY_MS,
-      withTiming(target, { duration: LIFT_MS, easing: Easing.out(Easing.cubic) }),
+      FOG_LIFT_DELAY_MS,
+      withTiming(target, { duration: FOG_LIFT_MS, easing: Easing.out(Easing.cubic) }),
     );
     parting.value = 0;
     parting.value = withDelay(
-      LIFT_DELAY_MS,
+      FOG_LIFT_DELAY_MS,
       withSequence(
-        withTiming(1, { duration: LIFT_MS, easing: Easing.out(Easing.cubic) }),
+        withTiming(1, { duration: FOG_LIFT_MS, easing: Easing.out(Easing.cubic) }),
         withTiming(0, { duration: REFORM_MS }),
       ),
     );
@@ -226,11 +226,10 @@ export function JourneyFog({
   if (clearY <= 0 || imageWidth <= 0) return null;
 
   const fadeStartY = Math.min(
-    Math.max(focus?.y ?? clearY - MIN_FADE_BAND, 0),
+    Math.max((focus?.y ?? clearY) - FOCUS_FADE_LEAD, 0),
     clearY - MIN_FADE_BAND,
   );
   const fadeStart = Math.max(fadeStartY, 0) / clearY;
-  const visibleWidth = visibleImageRight - visibleImageLeft;
 
   return (
     <Animated.View
@@ -247,44 +246,10 @@ export function JourneyFog({
             />
             <Stop offset="1" stopColor={colors.fog} stopOpacity={0} />
           </LinearGradient>
-          {/* Mask luminance, not a drawn colour: black clears the veil. */}
-          {focus ? (
-            <RadialGradient
-              cx={focus.x}
-              cy={focus.y}
-              gradientUnits="userSpaceOnUse"
-              id="fogFocus"
-              rx={visibleWidth * FOCUS_RADIUS_X}
-              ry={visibleWidth * FOCUS_RADIUS_Y}
-            >
-              <Stop offset="0" stopColor="black" stopOpacity={FOCUS_CLEARING} />
-              <Stop offset="1" stopColor="black" stopOpacity={0} />
-            </RadialGradient>
-          ) : null}
-          <Mask
-            height={clearY}
-            id="fogMask"
-            maskUnits="userSpaceOnUse"
-            width={imageWidth}
-            x={0}
-            y={0}
-          >
-            <Rect fill="white" height={clearY} width={imageWidth} />
-            {focus ? (
-              <Ellipse
-                cx={focus.x}
-                cy={focus.y}
-                fill="url(#fogFocus)"
-                rx={visibleWidth * FOCUS_RADIUS_X}
-                ry={visibleWidth * FOCUS_RADIUS_Y}
-              />
-            ) : null}
-          </Mask>
         </Defs>
         <Rect
           fill="url(#fogVeil)"
           height={clearY}
-          mask="url(#fogMask)"
           width={imageWidth}
         />
       </Svg>

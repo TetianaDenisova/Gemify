@@ -8,9 +8,16 @@ import {
 } from "react-native";
 
 import { colors } from "@/theme/colors";
-import { pressed, radius, shadows, spacing } from "@/theme/theme";
+import { layout, pressed, radius, shadows, spacing, withOpacity } from "@/theme/theme";
 
 import { AppText } from "./AppText";
+
+/**
+ * `pill` (default): serif label, gold glow when selected — standalone choices.
+ * `compact`: sans label, tinted fill instead of a glow — dense rows of
+ * options inside a form (e.g. seven weekday chips on one line).
+ */
+export type ChipVariant = "pill" | "compact";
 
 export type ChipProps = {
   accessibilityLabel?: string;
@@ -19,6 +26,7 @@ export type ChipProps = {
   onPress: () => void;
   selected?: boolean;
   style?: StyleProp<ViewStyle>;
+  variant?: ChipVariant;
 };
 
 /**
@@ -32,7 +40,10 @@ export function Chip({
   onPress,
   selected = false,
   style,
+  variant = "pill",
 }: ChipProps) {
+  const compact = variant === "compact";
+
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel ?? label}
@@ -41,7 +52,8 @@ export function Chip({
       onPress={onPress}
       style={({ pressed: isPressed }) => [
         styles.chip,
-        selected && styles.selected,
+        compact && styles.compact,
+        selected && (compact ? styles.compactSelected : styles.selected),
         isPressed && pressed,
         style,
       ]}
@@ -49,7 +61,8 @@ export function Chip({
       {icon ? <View>{icon}</View> : null}
       <AppText
         color={selected ? colors.primary : colors.textSecondary}
-        variant="pill"
+        numberOfLines={compact ? 1 : undefined}
+        variant={compact ? "labelStrong" : "pill"}
       >
         {label}
       </AppText>
@@ -69,6 +82,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     minHeight: 48,
     paddingHorizontal: spacing.md,
+  },
+  compact: {
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: 0,
+  },
+  compactSelected: {
+    backgroundColor: withOpacity(colors.primary, 0.14),
+    borderColor: colors.primary,
   },
   selected: {
     borderColor: colors.primary,

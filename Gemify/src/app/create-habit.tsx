@@ -46,6 +46,7 @@ import {
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { colors } from "@/theme/colors";
 import {
+  controls,
   gradients,
   inputFocusReset,
   layout,
@@ -142,10 +143,12 @@ function DropdownField({
         accessibilityLabel={accessibilityLabel}
         last
         leading={selected?.icon}
+        minHeight={controls.field.minHeight}
         onPress={() => setOpen((current) => !current)}
         style={styles.dropdownRow}
         title={selected?.label ?? placeholder}
-        titleColor={selected ? colors.textPrimary : colors.textMuted}
+        titleColor={selected ? colors.textPrimary : colors.textPlaceholder}
+        variant="field"
         trailing={
           <ChevronIcon
             color={colors.textSecondary}
@@ -162,6 +165,7 @@ function DropdownField({
                 key={option.key}
                 last
                 leading={option.icon}
+                minHeight={controls.field.minHeight}
                 onPress={() => {
                   onSelect(option.key);
                   setOpen(false);
@@ -169,6 +173,7 @@ function DropdownField({
                 style={styles.dropdownOption}
                 title={option.label}
                 titleColor={colors.textSecondary}
+                variant="field"
               />
             ))
         : null}
@@ -184,8 +189,9 @@ function StepIconMedallion({
   size?: number;
 }) {
   const { phone } = useLayoutSize();
-  // A decorative rail down the left of every field — half the cost on a phone.
-  const side = size ?? (phone ? 48 : 70);
+  // A decorative rail down the left of every field — kept small on a phone
+  // so the seven weekday chips still fit on one line.
+  const side = size ?? (phone ? 40 : 70);
 
   return (
     <View style={[styles.stepIcon, { height: side, width: side }]}>
@@ -213,6 +219,13 @@ const SECTION_BY_INPUT: Record<DetailInput, HabitDetailSection> = {
   badDay: "easy_version",
   backupPlan: "backup_plan",
 };
+
+/** Phone readout under the weekday chips ("3 days a week"). */
+function frequencySummary(count: number): string {
+  if (count === 0) return "Pick at least one day";
+  if (count === DAYS.length) return "Every day";
+  return count === 1 ? "1 day a week" : `${count} days a week`;
+}
 
 const EMPTY_FORM: FormValues = {
   backupPlan: "",
@@ -527,6 +540,7 @@ export default function CreateHabitScreen() {
     <>
       <ScreenHeader
         asStackHeader
+        backdrop
         onBack={handleBack}
         title={isEditMode ? "Edit Habit" : "Create Habit"}
       />
@@ -547,7 +561,7 @@ export default function CreateHabitScreen() {
               <AppText
                 color={colors.primary}
                 style={styles.stepLabel}
-                variant="subtitle"
+                variant="label"
               >
                 3. Attach to a dream
               </AppText>
@@ -581,22 +595,29 @@ export default function CreateHabitScreen() {
               <AppText
                 color={colors.primary}
                 style={styles.stepLabel}
-                variant="subtitle"
+                variant="label"
               >
                 4. Frequency
               </AppText>
-              <View style={styles.dayGrid}>
+              <View style={[styles.dayRow, phone && styles.dayRowPhone]}>
                 {DAYS.map((day) => (
                   <Chip
                     key={day}
                     label={day}
                     onPress={() => toggleDay(day)}
                     selected={selectedDays.has(day)}
-                    style={[styles.dayChip, phone && styles.dayChipPhone]}
+                    style={styles.dayChip}
+                    variant="compact"
                   />
                 ))}
               </View>
-              {phone ? null : (
+              {/* The phone drops the helper, so it gets a one-line readout
+                  of the pick instead. */}
+              {phone ? (
+                <AppText style={styles.helperText} variant="caption">
+                  {frequencySummary(selectedDays.size)}
+                </AppText>
+              ) : (
                 <AppText color={colors.textMuted} style={styles.helperText}>
                   Select the days you want to practice this habit.
                 </AppText>
@@ -610,7 +631,7 @@ export default function CreateHabitScreen() {
               <AppText
                 color={colors.primary}
                 style={styles.stepLabel}
-                variant="subtitle"
+                variant="label"
               >
                 5. Time of day
               </AppText>
@@ -648,7 +669,7 @@ export default function CreateHabitScreen() {
               <AppText
                 color={colors.primary}
                 style={styles.stepLabel}
-                variant="subtitle"
+                variant="label"
               >
                 6. Make it easy to start
               </AppText>
@@ -828,7 +849,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flexDirection: "row",
     gap: spacing.sm + 2,
-    minHeight: 58,
+    minHeight: controls.field.minHeight,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
@@ -887,20 +908,21 @@ const styles = StyleSheet.create({
   deleteLabel: {
     color: colors.danger,
   },
+  /** Seven equal chips on one line — the row never wraps. */
   dayChip: {
-    minWidth: 80,
+    flex: 1,
+    minWidth: 0,
   },
-  /** Seven chips over two rows at 370 pt — the padding gives way first. */
-  dayChipPhone: {
-    minWidth: 64,
-    paddingHorizontal: spacing.xs,
-  },
-  dayGrid: {
+  dayRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.md,
+    gap: spacing.sm,
   },
+  dayRowPhone: {
+    gap: spacing.xs,
+  },
+  /** Matches AppInput's corner so the select reads as a form field. */
   dropdown: {
+    borderRadius: radius.md,
     overflow: "hidden",
   },
   dropdownOption: {
@@ -910,7 +932,7 @@ const styles = StyleSheet.create({
   },
   dropdownRow: {
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: 0,
   },
   form: {
     borderTopColor: colors.borderSoft,
@@ -926,6 +948,8 @@ const styles = StyleSheet.create({
   },
   formRowPhone: {
     gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
   },
   formRow: {
     borderBottomColor: colors.borderSoft,

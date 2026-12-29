@@ -1,5 +1,13 @@
+import { todayKey } from "@/utils/dates";
+
 import { getDatabase } from "./database";
-import type { Idea, Quest, QuestPatch, QuestWithBreadcrumb } from "./types";
+import type {
+  Idea,
+  Quest,
+  QuestMiss,
+  QuestPatch,
+  QuestWithBreadcrumb,
+} from "./types";
 
 type QuestRow = {
   id: number;
@@ -238,6 +246,13 @@ export async function updateQuest(
 
   if (assignments.length > 0) {
     const db = await getDatabase();
+    if (patch.scheduledDate !== undefined) {
+      await recordMisses(
+        db,
+        "id = ? AND scheduled_date IS NOT ?",
+        [id, patch.scheduledDate],
+      );
+    }
     await db.runAsync(
       `UPDATE quests SET ${assignments.join(", ")} WHERE id = ?`,
       [...params, id],
@@ -296,12 +311,14 @@ export async function rolloverOverdueQuests(
   beforeDate: string,
 ): Promise<number> {
   const db = await getDatabase();
-  const result = await db.runAsync(
-    `UPDATE quests SET scheduled_date = NULL, scheduled_time = NULL, is_planned = 0
-     WHERE is_done = 0 AND scheduled_date IS NOT NULL AND scheduled_date < ?
+  const overdue = `is_done = 0 AND scheduled_date IS NOT NULL AND scheduled_date < ?
        AND milestone_id IN (SELECT m.id FROM milestones m
                             JOIN dreams d ON d.id = m.dream_id
-                            WHERE d.is_archived = 0)`,
+                            WHERE d.is_archived = 0)`;
+  await recordMisses(db, overdue, [beforeDate]);
+  const result = await db.runAsync(
+    `UPDATE quests SET scheduled_date = NULL, scheduled_time = NULL, is_planned = 0
+     WHERE ${overdue}`,
     [beforeDate],
   );
   return result.changes;
@@ -314,11 +331,54 @@ export async function rescheduleQuests(
 ): Promise<void> {
   if (ids.length === 0) return;
   const db = await getDatabase();
+  const placeholders = ids.map(() => "?").join(", ");
+  await recordMisses(
+    db,
+    `id IN (${placeholders}) AND scheduled_date IS NOT ?`,
+    [...ids, date],
+  );
   await db.runAsync(
     `UPDATE quests SET scheduled_date = ?, is_planned = 1
-     WHERE id IN (${ids.map(() => "?").join(", ")})`,
+     WHERE id IN (${placeholders})`,
     [date, ...ids],
   );
+}
+
+type Db = Awaited<ReturnType<typeof getDatabase>>;
+
+/**
+ * Before quests leave their day, keeps a miss for every one still undone on a
+ * day that is already over, so Progress keeps counting that day as an activity
+ * not completed. `where` picks the quests about to move. Today is not over
+ * yet, so moving a quest off today is not a miss.
+ */
+async function recordMisses(
+  db: Db,
+  where: string,
+  params: (string | number | null)[],
+): Promise<void> {
+  await db.runAsync(
+    `INSERT OR IGNORE INTO quest_misses (quest_id, date)
+     SELECT id, scheduled_date FROM quests
+     WHERE is_done = 0 AND scheduled_date IS NOT NULL AND scheduled_date < ?
+       AND (${where})`,
+    [todayKey(), ...params],
+  );
+}
+
+/** Days quests were left undone and then moved, within an inclusive range. */
+export async function getQuestMisses(
+  start: string,
+  end: string,
+): Promise<QuestMiss[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ quest_id: number; date: string }>(
+    `SELECT quest_id, date FROM quest_misses
+     WHERE date >= ? AND date <= ?
+     ORDER BY date`,
+    [start, end],
+  );
+  return rows.map((row) => ({ questId: row.quest_id, date: row.date }));
 }
 
 // ---------------------------------------------------------------------------

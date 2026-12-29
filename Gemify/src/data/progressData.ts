@@ -45,6 +45,12 @@ export interface FulfillmentPoint {
   percent: number;
   /** True for the bucket containing today — highlighted in the bars chart. */
   current?: boolean;
+  /** Bucket lies after today — drawn as an empty dashed track. */
+  future?: boolean;
+  /** Something was due in the bucket, so a 0% is a real 0%, not "nothing". */
+  tracked?: boolean;
+  /** Same bucket one period earlier — drawn as a ghost outline behind the bar. */
+  previousPercent?: number;
 }
 
 export type FulfillmentChartKind = "line" | "bars";
@@ -54,6 +60,14 @@ export interface FulfillmentSummary {
   eyebrow: string;
   percent: number;
   caption: string;
+  /** "Last week by Tuesday: 73%" — the previous period, compared like for like. */
+  comparison?: string;
+}
+
+/** Which period a paged range shows — "This week · Dec 28 – Jan 3". */
+export interface FulfillmentPeriod {
+  title: string;
+  subtitle: string;
 }
 
 /** Header above the goal line chart — "THIS WEEK · +10% closer to your goal". */
@@ -73,6 +87,8 @@ export interface FulfillmentRange {
   summary?: FulfillmentSummary;
   /** Delta header above the chart. Line chart ranges only. */
   highlight?: FulfillmentHighlight;
+  /** Set on ranges the user can page through (the weeks of `weeks`). */
+  period?: FulfillmentPeriod;
 }
 
 export interface FulfillmentTab {
@@ -80,6 +96,11 @@ export interface FulfillmentTab {
   label: string;
   chart: FulfillmentChartKind;
   ranges: readonly FulfillmentRange[];
+  /**
+   * The "week" range for this week and the weeks before it, newest first
+   * (`weeks[0]` is the "week" entry of `ranges`). Bar chart tabs only.
+   */
+  weeks?: readonly FulfillmentRange[];
 }
 
 export interface ProgressContent {

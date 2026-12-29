@@ -21,6 +21,7 @@ import {
   AppText,
   Card,
   ChevronIcon,
+  IconButton,
   ScreenScaffold,
   TabScreenHeader,
 } from "@/shared/components";
@@ -42,8 +43,9 @@ const CHART_PLOT_HEIGHT = 150;
 /** Shorter plot on the phone tier — the cards below still have to fit. */
 const CHART_PLOT_HEIGHT_PHONE = 120;
 const BAR_TOP_PAD = 26;
-const CHART_Y_AXIS_WIDTH = 34;
-const CHART_Y_AXIS_WIDTH_PHONE = 32;
+/** Wide enough for "100%" at the tick font size — narrower truncates it. */
+const CHART_Y_AXIS_WIDTH = 40;
+const CHART_Y_AXIS_WIDTH_PHONE = 38;
 const CHART_X_LABEL_HEIGHT = 26;
 const CHART_Y_TICKS = [100, 75, 50, 25, 0] as const;
 /** Every other gridline on a phone: density, not removal. */
@@ -55,6 +57,13 @@ const BAR_MAX_WIDTH_PHONE = 24;
 const BAR_TRACK_FILL = "rgba(133, 149, 199, 0.18)";
 const BAR_AXIS_STROKE = "rgba(246, 232, 200, 0.32)";
 const CHART_GRID_STROKE = "rgba(246, 232, 200, 0.13)";
+/** Days still ahead: an empty dashed track, so they don't read as 0%. */
+const BAR_FUTURE_STROKE = "rgba(246, 232, 200, 0.16)";
+/** Last week's bar, outlined behind this week's narrower gold one. */
+const BAR_GHOST_STROKE = "rgba(133, 149, 199, 0.75)";
+const BAR_GHOST_FILL = "rgba(133, 149, 199, 0.12)";
+/** The gold bar's share of the slot width when it sits inside a ghost. */
+const BAR_GHOST_INNER = 0.55;
 /** Gradient id of the gold bar fill, defined inside the bars chart. */
 const BAR_FILL = "url(#questBarFill)";
 
@@ -92,12 +101,25 @@ function QuestBarsChart({
     ),
   );
 
+  // With last week to compare, its outline takes the track's place and this
+  // week's bar narrows inside it.
+  const ghosted = points.some((point) => point.previousPercent !== undefined);
+  const fillWidth = ghosted ? barWidth * BAR_GHOST_INNER : barWidth;
+
   const bars = points.map((point, index) => ({
     ...point,
     center: plotLeft + slot * (index + 0.5),
     fillHeight: yFor(0) - yFor(point.percent),
+    ghostHeight:
+      point.previousPercent === undefined
+        ? 0
+        : Math.max(yFor(0) - yFor(point.previousPercent), barWidth / 2),
     top: yFor(point.percent),
   }));
+  // A tracked day at 0% still gets its "0%" label, on the axis line.
+  const labelled = bars.filter(
+    (bar) => !bar.future && (bar.fillHeight > 0 || bar.tracked),
+  );
 
   return (
     <View
@@ -149,17 +171,46 @@ function QuestBarsChart({
               y1={yFor(0)}
               y2={yFor(0)}
             />
-            {bars.map((bar) => (
-              <Rect
-                fill={BAR_TRACK_FILL}
-                height={plotHeight}
-                key={`track-${bar.key}`}
-                rx={barWidth / 2}
-                width={barWidth}
-                x={bar.center - barWidth / 2}
-                y={yFor(100)}
-              />
-            ))}
+            {bars.map((bar) =>
+              bar.future ? (
+                <Rect
+                  fill="none"
+                  height={plotHeight - 1}
+                  key={`track-${bar.key}`}
+                  rx={barWidth / 2}
+                  stroke={BAR_FUTURE_STROKE}
+                  strokeDasharray="3 4"
+                  strokeWidth={1}
+                  width={barWidth - 1}
+                  x={bar.center - barWidth / 2 + 0.5}
+                  y={yFor(100) + 0.5}
+                />
+              ) : ghosted ? (
+                bar.ghostHeight > 0 ? (
+                  <Rect
+                    fill={BAR_GHOST_FILL}
+                    height={bar.ghostHeight - 0.75}
+                    key={`track-${bar.key}`}
+                    rx={barWidth / 2}
+                    stroke={BAR_GHOST_STROKE}
+                    strokeWidth={1.5}
+                    width={barWidth - 1.5}
+                    x={bar.center - barWidth / 2 + 0.75}
+                    y={yFor(0) - bar.ghostHeight + 0.75}
+                  />
+                ) : null
+              ) : (
+                <Rect
+                  fill={BAR_TRACK_FILL}
+                  height={plotHeight}
+                  key={`track-${bar.key}`}
+                  rx={barWidth / 2}
+                  width={barWidth}
+                  x={bar.center - barWidth / 2}
+                  y={yFor(100)}
+                />
+              ),
+            )}
             {bars
               .filter((bar) => bar.fillHeight > 0)
               .map((bar) => (
@@ -167,21 +218,19 @@ function QuestBarsChart({
                   fill={BAR_FILL}
                   height={bar.fillHeight}
                   key={`fill-${bar.key}`}
-                  rx={Math.min(barWidth / 2, bar.fillHeight / 2)}
-                  width={barWidth}
-                  x={bar.center - barWidth / 2}
+                  rx={Math.min(fillWidth / 2, bar.fillHeight / 2)}
+                  width={fillWidth}
+                  x={bar.center - fillWidth / 2}
                   y={bar.top}
                 />
               ))}
           </Svg>
-          {bars
-            .filter((bar) => bar.fillHeight > 0)
-            .map((bar) => (
+          {labelled.map((bar) => (
               // Above the bar, never inside it: the label is wider than the
               // bar, so anything drawn on the fill spills onto the card.
               <AppText
                 align="center"
-                color={colors.primary}
+                color={bar.fillHeight > 0 ? colors.primary : colors.textMuted}
                 key={`percent-${bar.key}`}
                 numberOfLines={1}
                 style={[
@@ -216,7 +265,13 @@ function QuestBarsChart({
           {bars.map((bar) => (
             <AppText
               align="center"
-              color={colors.textPrimary}
+              color={
+                bar.current
+                  ? colors.primary
+                  : bar.future
+                    ? colors.textMuted
+                    : colors.textPrimary
+              }
               key={`label-${bar.key}`}
               style={[
                 styles.barAxisLabel,
@@ -245,8 +300,69 @@ export default function ProgressScreen() {
   const [rangeKey, setRangeKey] = useState(barsTab.ranges[0].key);
   const [rangePickerOpen, setRangePickerOpen] = useState(false);
 
+  const [weeksAgo, setWeeksAgo] = useState(0);
+
+  const weeks = barsTab.weeks ?? [];
+  // Clamped: a refresh can shorten the history under the chosen week.
+  const shownWeeksAgo = Math.min(weeksAgo, Math.max(weeks.length - 1, 0));
   const barsRange =
-    barsTab.ranges.find((range) => range.key === rangeKey) ?? barsTab.ranges[0];
+    rangeKey === "week" && weeks.length > 0
+      ? weeks[shownWeeksAgo]
+      : (barsTab.ranges.find((range) => range.key === rangeKey) ??
+        barsTab.ranges[0]);
+  const hasGhosts = barsRange.points.some(
+    (point) => point.previousPercent !== undefined,
+  );
+  const comparison = barsRange.summary?.comparison;
+
+  const weekNavigator = barsRange.period ? (
+    <View style={styles.weekNav}>
+      <IconButton
+        accessibilityLabel="Previous week"
+        disabled={shownWeeksAgo >= weeks.length - 1}
+        icon={<ChevronIcon color={colors.textPrimary} direction="left" size={18} />}
+        onPress={() => setWeeksAgo(shownWeeksAgo + 1)}
+        size="sm"
+      />
+      <View style={styles.weekNavTitle}>
+        <AppText align="center" numberOfLines={1} variant="labelStrong">
+          {barsRange.period.title}
+        </AppText>
+        <AppText
+          align="center"
+          color={colors.textSecondary}
+          numberOfLines={1}
+          variant="caption"
+        >
+          {barsRange.period.subtitle}
+        </AppText>
+      </View>
+      <IconButton
+        accessibilityLabel="Next week"
+        disabled={shownWeeksAgo === 0}
+        icon={<ChevronIcon color={colors.textPrimary} direction="right" size={18} />}
+        onPress={() => setWeeksAgo(shownWeeksAgo - 1)}
+        size="sm"
+      />
+    </View>
+  ) : null;
+
+  const ghostLegend = hasGhosts ? (
+    <View style={styles.legend}>
+      <View style={styles.legendItem}>
+        <View style={[styles.legendSwatch, styles.legendSwatchNow]} />
+        <AppText color={colors.textSecondary} variant="caption">
+          {barsRange.period?.title ?? "This week"}
+        </AppText>
+      </View>
+      <View style={styles.legendItem}>
+        <View style={[styles.legendSwatch, styles.legendSwatchGhost]} />
+        <AppText color={colors.textSecondary} variant="caption">
+          Week before
+        </AppText>
+      </View>
+    </View>
+  ) : null;
 
   const rangePicker = (
     <View style={styles.rangeRow}>
@@ -304,6 +420,8 @@ export default function ProgressScreen() {
         <AppText color={colors.primary} style={styles.cardTitle} variant="title">
           {barsTab.label}
         </AppText>
+      {progressContent.hasChartData ? weekNavigator : null}
+      {progressContent.hasChartData ? ghostLegend : null}
       {!progressContent.hasChartData ? (
           <View
             style={[styles.emptyState, compact && styles.emptyStateCompact]}
@@ -367,6 +485,15 @@ export default function ProgressScreen() {
                     <AppText color={colors.textSecondary} variant="bodySmall">
                       {barsRange.summary.caption}
                     </AppText>
+                    {comparison ? (
+                      <AppText
+                        color={colors.textMuted}
+                        style={styles.summaryComparison}
+                        variant="caption"
+                      >
+                        {comparison}
+                      </AppText>
+                    ) : null}
                   </View>
                 ) : (
                   <>
@@ -398,6 +525,16 @@ export default function ProgressScreen() {
                       >
                         {barsRange.summary.caption}
                       </AppText>
+                      {comparison ? (
+                        <AppText
+                          align="center"
+                          color={colors.textMuted}
+                          style={styles.summaryComparison}
+                          variant="caption"
+                        >
+                          {comparison}
+                        </AppText>
+                      ) : null}
                     </View>
                   </>
                 )
@@ -527,6 +664,30 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     ...textGlow(colors.primaryGlow, 12),
   },
+  legend: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.md,
+    marginTop: spacing.sm,
+  },
+  legendItem: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+  },
+  legendSwatch: {
+    borderRadius: radius.round,
+    height: spacing.sm,
+    width: spacing.sm,
+  },
+  legendSwatchGhost: {
+    backgroundColor: BAR_GHOST_FILL,
+    borderColor: BAR_GHOST_STROKE,
+    borderWidth: 1.5,
+  },
+  legendSwatchNow: {
+    backgroundColor: colors.primary,
+  },
   panelDivider: {
     alignSelf: "stretch",
     backgroundColor: "rgba(133, 149, 199, 0.46)",
@@ -587,6 +748,9 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   /** Gold label of the phone average row — yields to the percent beside it. */
+  summaryComparison: {
+    marginTop: spacing.xs,
+  },
   summaryEyebrowPhone: {
     flexShrink: 1,
   },
@@ -625,5 +789,14 @@ const styles = StyleSheet.create({
   summaryValueCompact: {
     fontSize: fontSizes.screenTitle,
     lineHeight: lineHeights.screenTitle,
+  },
+  weekNav: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  weekNavTitle: {
+    flex: 1,
   },
 });

@@ -88,7 +88,7 @@ export function DayFocusCard({
 
       <View style={styles.items}>
         {openItemsFirst(block.items).map((item) => (
-          <FocusItemRow item={item} key={item.key} />
+          <DayItemRow item={item} key={item.key} />
         ))}
       </View>
 
@@ -124,7 +124,8 @@ export function DayFocusCard({
   );
 }
 
-function FocusItemRow({ item }: { item: DayItem }) {
+/** One quest or habit of a block: check · title/subtitle · gain or streak. */
+export function DayItemRow({ item }: { item: DayItem }) {
   const habit = item.kind === "habit";
 
   return (

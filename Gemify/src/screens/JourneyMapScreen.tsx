@@ -41,7 +41,7 @@ import {
 } from "@/components/DreamPhotoFrame";
 import { CompletionCelebration } from "@/components/CompletionCelebration";
 import { FogQuestSheet } from "@/components/FogQuestSheet";
-import { JourneyFog } from "@/components/JourneyFog";
+import { FOG_LEVEL_DENSITY, JourneyFog } from "@/components/JourneyFog";
 import { JourneyFogCard } from "@/components/JourneyFogCard";
 import { JourneyMapControls } from "@/components/JourneyMapControls";
 import { JourneyMapScroll } from "@/components/JourneyMapScroll";
@@ -52,6 +52,7 @@ import {
 import {
   MILESTONE_DETAIL_FIELDS,
   MilestoneDetailIcon,
+  type MilestoneDetailKey,
 } from "@/components/milestoneDetails";
 import { AcceptQuestModal, TextPromptModal } from "@/components/QuestActions";
 import { journeyMilestoneBoardLayout } from "@/data/journeyMilestoneBoardLayout";
@@ -140,6 +141,9 @@ type MilestoneFormValues = {
   title: string;
 };
 
+/** The milestone's text fields, each editable on its own from the card. */
+type MilestoneTextFieldKey = "title" | MilestoneDetailKey;
+
 type MilestoneQuestCounts = { completed: number; total: number };
 
 type MilestoneModalProps = {
@@ -149,6 +153,8 @@ type MilestoneModalProps = {
   onEdit: () => void;
   onOpenQuests: () => void;
   onSave: (values: MilestoneFormValues) => void;
+  /** Saves one field from the read-only card, which stays open. */
+  onSaveField: (key: MilestoneTextFieldKey, value: string) => void;
   onUncomplete: () => void;
   /** Quest counts for the shown milestone, null when unknown (add mode). */
   questProgress: MilestoneQuestCounts | null;
@@ -425,6 +431,7 @@ function MilestoneModal({
   onEdit,
   onOpenQuests,
   onSave,
+  onSaveField,
   onUncomplete,
   questProgress,
   state,
@@ -438,6 +445,11 @@ function MilestoneModal({
   // Adding a step asks only for its name; the details stay folded away
   // until the user opts in (or comes back to the card later).
   const [showDetails, setShowDetails] = useState(false);
+  // The one field being filled in from the read-only card.
+  const [fieldEdit, setFieldEdit] = useState<{
+    key: MilestoneTextFieldKey;
+    value: string;
+  } | null>(null);
 
   const initialValues: MilestoneFormValues =
     state === null || state.mode === "add"
@@ -460,6 +472,7 @@ function MilestoneModal({
   if (state !== lastState) {
     setLastState(state);
     setConfirmDelete(false);
+    setFieldEdit(null);
     setShowDetails(state?.mode !== "add");
     if (state) {
       setDraft(initialValues);
@@ -555,6 +568,19 @@ function MilestoneModal({
   const submitTitle = () => {
     if (requiredComplete) onSave(draft);
   };
+  const openFieldEdit = (key: MilestoneTextFieldKey) =>
+    setFieldEdit({ key, value: milestone?.[key] ?? "" });
+  const fieldEditMeta = fieldEdit
+    ? MILESTONE_DETAIL_FIELDS.find((field) => field.key === fieldEdit.key)
+    : undefined;
+  const fieldEditValid =
+    fieldEdit !== null &&
+    (fieldEdit.key !== "title" || fieldEdit.value.trim().length > 0);
+  const submitFieldEdit = () => {
+    if (fieldEdit && fieldEditValid) {
+      onSaveField(fieldEdit.key, fieldEdit.value.trim());
+    }
+  };
 
   return (
     <AppModal
@@ -624,16 +650,23 @@ function MilestoneModal({
                     </AppText>
                   </View>
                 ) : (
-                  <AppText
-                    style={[
-                      styles.modalTitle,
-                      isCompact && styles.modalTitleCompact,
-                      isShort && styles.modalTitleShort,
-                    ]}
-                    variant="title"
+                  <Pressable
+                    accessibilityHint="Edit the step name"
+                    accessibilityRole="button"
+                    onPress={() => openFieldEdit("title")}
+                    style={({ pressed }) => pressed && pressedStyle}
                   >
-                    {milestone?.title}
-                  </AppText>
+                    <AppText
+                      style={[
+                        styles.modalTitle,
+                        isCompact && styles.modalTitleCompact,
+                        isShort && styles.modalTitleShort,
+                      ]}
+                      variant="title"
+                    >
+                      {milestone?.title}
+                    </AppText>
+                  </Pressable>
                 )}
 
                 {mode === "view" &&
@@ -810,9 +843,15 @@ function MilestoneModal({
                 )}
 
                 {(quickAdd ? [] : visibleFields).map((field, index) => (
-                  <View
+                  <Pressable
+                    accessibilityHint={
+                      mode === "view" ? `Edit ${field.shortLabel.toLowerCase()}` : undefined
+                    }
+                    disabled={mode !== "view"}
                     key={field.label}
-                    style={[
+                    onPress={() => openFieldEdit(field.key)}
+                    style={({ pressed }) => [
+                      pressed && pressedStyle,
                       styles.detailRow,
                       isCompact && styles.detailRowCompact,
                       isShort && styles.detailRowShort,
@@ -879,7 +918,7 @@ function MilestoneModal({
                         {field.description}
                       </AppText>
                     </View>
-                  </View>
+                  </Pressable>
                 ))}
 
                 {missingFields.length > 0 ? (
@@ -902,12 +941,31 @@ function MilestoneModal({
                           }
                           key={field.key}
                           label={`+ ${field.shortLabel}`}
-                          onPress={onEdit}
+                          onPress={() => openFieldEdit(field.key)}
                           style={styles.completeChip}
                         />
                       ))}
                     </View>
                   </View>
+                ) : null}
+
+                {mode === "view" ? (
+                  <Pressable
+                    accessibilityLabel="Edit the whole step"
+                    accessibilityRole="button"
+                    hitSlop={spacing.sm}
+                    onPress={onEdit}
+                    style={({ pressed }) => [
+                      styles.quickAddMore,
+                      styles.editStepLink,
+                      pressed && pressedStyle,
+                    ]}
+                  >
+                    <PencilIcon color={colors.primary} size={iconSizes.sm} />
+                    <AppText color={colors.primary} variant="eyebrow">
+                      EDIT STEP · PHOTO · DELETE
+                    </AppText>
+                  </Pressable>
                 ) : null}
               </ScrollView>
 
@@ -969,6 +1027,51 @@ function MilestoneModal({
                 </>
               )}
             </LinearGradient>
+
+            {fieldEdit ? (
+              <View style={[styles.confirmOverlay, styles.fieldEditOverlay]}>
+                <View style={styles.confirmCard}>
+                  <AppText color={colors.primary} variant="eyebrow">
+                    {fieldEditMeta?.label ?? "STEP NAME"}
+                  </AppText>
+                  <MilestoneFieldInput
+                    autoFocus
+                    multiline={fieldEdit.key !== "title"}
+                    onChangeText={(value) =>
+                      setFieldEdit((current) =>
+                        current ? { ...current, value } : current,
+                      )
+                    }
+                    onSubmitEditing={
+                      fieldEdit.key === "title" ? submitFieldEdit : undefined
+                    }
+                    placeholder="Write it here…"
+                    style={
+                      fieldEdit.key === "title"
+                        ? styles.titleInput
+                        : styles.fieldInputMultiline
+                    }
+                    value={fieldEdit.value}
+                  />
+                  <View style={styles.confirmActionsRow}>
+                    <AppButton
+                      label="Cancel"
+                      onPress={() => setFieldEdit(null)}
+                      style={styles.formActionButton}
+                      textStyle={styles.formActionLabel}
+                      variant="secondary"
+                    />
+                    <AppButton
+                      disabled={!fieldEditValid}
+                      label="Save"
+                      onPress={submitFieldEdit}
+                      style={styles.formActionButton}
+                      textStyle={styles.formActionLabel}
+                    />
+                  </View>
+                </View>
+              </View>
+            ) : null}
 
             {confirmDelete ? (
               <View style={styles.confirmOverlay}>
@@ -1652,6 +1755,21 @@ export function GoalJourneyMapScreen() {
     setModalState(null);
   };
 
+  // One field from the read-only card: saved on its own, card stays open.
+  const handleSaveField = async (key: MilestoneTextFieldKey, value: string) => {
+    if (!modalState || modalState.mode === "add") return;
+    const shown = modalState.milestone;
+    try {
+      const dbId = dbIdByDisplayId.get(shown.id);
+      if (dbId === undefined) return;
+      await updateMilestone(dbId, { [key]: value });
+      await loadJourney();
+      setModalState({ milestone: { ...shown, [key]: value }, mode: "view" });
+    } catch (cause) {
+      console.error("Failed to save the milestone field", cause);
+    }
+  };
+
   const handleDelete = async () => {
     if (!modalState || modalState.mode !== "edit") {
       return;
@@ -1853,6 +1971,17 @@ export function GoalJourneyMapScreen() {
                     ? questCounts.get(dbIdByDisplayId.get(milestone.id) ?? -1)
                     : undefined
                 }
+                // Every milestone but the current one sinks into the fog.
+                veil={
+                  showFog && fog && index !== fogMilestoneIndex
+                    ? FOG_LEVEL_DENSITY[fog.level]
+                    : 0
+                }
+                veilFrom={
+                  showFog && fog?.liftedFrom != null && index !== fogMilestoneIndex
+                    ? FOG_LEVEL_DENSITY[fog.liftedFrom]
+                    : null
+                }
                 visibleImageLeft={visibleImageLeft}
                 visibleImageRight={visibleImageRight}
               />
@@ -2039,6 +2168,7 @@ export function GoalJourneyMapScreen() {
           openQuests(displayId);
         }}
         onSave={handleSave}
+        onSaveField={handleSaveField}
         onUncomplete={handleUncomplete}
         questProgress={
           modalState && modalState.mode !== "add"
@@ -2405,6 +2535,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: spacing.lg,
     zIndex: 10,
+  },
+  /** The one-field editor sits at the top, clear of the keyboard. */
+  fieldEditOverlay: {
+    justifyContent: "flex-start",
+  },
+  editStepLink: {
+    alignSelf: "center",
+    marginTop: spacing.md,
   },
   confirmCard: {
     backgroundColor: colors.surfaceCard,

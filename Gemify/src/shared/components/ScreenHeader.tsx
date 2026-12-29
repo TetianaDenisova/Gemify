@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { colors } from "@/theme/colors";
-import { layout, spacing } from "@/theme/theme";
+import { layout, spacing, withOpacity } from "@/theme/theme";
 
 import { AppText } from "./AppText";
 import { BackIcon } from "./icons";
@@ -30,6 +30,12 @@ export type ScreenHeaderProps = {
    * top of their scroll content.
    */
   asStackHeader?: boolean;
+  /**
+   * Stack header only: paint a near-opaque background and a hairline under
+   * the header so scrolled content does not show through it. Leave off on
+   * screens whose art is meant to run behind the header (maps, photos).
+   */
+  backdrop?: boolean;
   /** Where the default back button lands when there is no history (default "/"). */
   backFallback?: Href;
   buttonSize?: IconButtonSize;
@@ -75,6 +81,7 @@ function ActionSlot({
  */
 export function ScreenHeader({
   asStackHeader = false,
+  backdrop = false,
   backFallback = "/",
   buttonSize = "sm",
   centerSlot,
@@ -148,7 +155,13 @@ export function ScreenHeader({
 
   return (
     <Stack.Header asChild>
-      <View style={[styles.stackHeader, { paddingTop: insets.top }]}>
+      <View
+        style={[
+          styles.stackHeader,
+          backdrop && styles.stackHeaderBackdrop,
+          { paddingTop: insets.top },
+        ]}
+      >
         {row}
       </View>
     </Stack.Header>
@@ -178,6 +191,11 @@ const styles = StyleSheet.create({
   stackHeader: {
     backgroundColor: colors.transparent,
     width: "100%",
+  },
+  stackHeaderBackdrop: {
+    backgroundColor: withOpacity(colors.background, 0.92),
+    borderBottomColor: colors.divider,
+    borderBottomWidth: 1,
   },
   titleBlock: {
     flex: 1,

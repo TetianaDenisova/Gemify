@@ -24,6 +24,7 @@ const BACKUP_TABLES = [
   "milestones",
   "milestone_rewards",
   "quests",
+  "quest_misses",
   "ideas",
   "habits",
   "habit_schedule_days",
@@ -305,6 +306,11 @@ const backupUpgrades: BackupUpgrade[] = [
     toVersion: 25,
     up: () => {},
   },
+  {
+    // v26 records missed quest days; older backups simply have none.
+    toVersion: 26,
+    up: () => {},
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -501,6 +507,7 @@ async function restoreBackup(document: BackupDocument): Promise<void> {
     const dreamIds = new Map<string, number>();
     const stateIds = await mergeFeelingStates(db, document);
     const milestoneIds = new Map<string, number>();
+    const questIds = new Map<string, number>();
     const habitIds = new Map<string, number>();
     const riskIds = new Map<string, number>();
     const momentIds = new Map<string, number>();
@@ -568,10 +575,19 @@ async function restoreBackup(document: BackupDocument): Promise<void> {
       for (const source of document.tables[table] ?? []) {
         const milestoneId = milestoneIds.get(rowKey(source.milestone_id));
         if (milestoneId) {
-          await insertImportedRow(db, table, source, {
+          const id = await insertImportedRow(db, table, source, {
             milestone_id: milestoneId,
           });
+          if (table === "quests") questIds.set(rowKey(source.id), id);
         }
+      }
+    }
+    for (const source of document.tables.quest_misses ?? []) {
+      const questId = questIds.get(rowKey(source.quest_id));
+      if (questId) {
+        await insertImportedRow(db, "quest_misses", source, {
+          quest_id: questId,
+        });
       }
     }
 

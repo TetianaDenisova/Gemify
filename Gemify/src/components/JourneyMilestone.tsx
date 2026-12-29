@@ -1,10 +1,17 @@
 import { Image } from "expo-image";
-import { memo, useMemo } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { useReducedMotion } from "react-native-reanimated";
+import { memo, useEffect, useMemo } from "react";
+import { Pressable, StyleSheet } from "react-native";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from "react-native-reanimated";
 
 import {
-  ActiveMilestoneCard,
+  ActiveMilestoneLabel,
   ActiveMilestoneGlow,
   ActiveMilestoneKey,
 } from "@/components/ActiveMilestoneMarker";
@@ -12,6 +19,11 @@ import {
   JourneyMilestoneLabel,
   type JourneyMilestoneEmphasis,
 } from "@/components/JourneyMilestoneLabel";
+import {
+  FOG_FADE_IN_MS,
+  FOG_LIFT_DELAY_MS,
+  FOG_LIFT_MS,
+} from "@/components/JourneyFog";
 import type { JourneyMilestoneData } from "@/data/journeyMilestones";
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 
@@ -29,6 +41,13 @@ export type JourneyMilestoneProps = {
   position?: JourneyMilestonePosition;
   /** Quest counts, shown on the active milestone's card. */
   questProgress?: { completed: number; total: number } | null;
+  /**
+   * How deep in the fog this milestone sits, 0 (clear) to 1 (thick fog):
+   * it fades back so the map's fog reads over it too.
+   */
+  veil?: number;
+  /** Set while the fog lifts: the veil this milestone thins from. */
+  veilFrom?: number | null;
   visibleImageLeft?: number;
   visibleImageRight?: number;
 };
@@ -62,6 +81,8 @@ const CIRCLE_SOURCE = require("../../assets/journey/circle.png");
 const CIRCLE_INACTIVE_SOURCE = require("../../assets/journey/circle-inactive.png");
 const CIRCLE_PULSE_SOURCE = require("../../assets/journey/milestone_pulse.webp");
 const LABEL_WIDTH = 148;
+/** In thick fog a milestone keeps this much less than full opacity. */
+const VEILED_FADE = 0.55;
 const LABEL_RING_OVERLAP = 18;
 /** The active step's ring is drawn larger so it reads first on the path. */
 const ACTIVE_RING_SCALE = 1.5;
@@ -137,11 +158,35 @@ export const JourneyMilestone = memo(function JourneyMilestone({
   onPress,
   position,
   questProgress,
+  veil = 0,
+  veilFrom = null,
   visibleImageLeft = 0,
   visibleImageRight = imageWidth,
 }: JourneyMilestoneProps) {
   const { phone } = useLayoutSize();
   const reducedMotion = useReducedMotion();
+  const veilAmount = useSharedValue(veilFrom ?? veil);
+
+  // Follows the map's fog: fades in with it, and thins in step as it lifts.
+  useEffect(() => {
+    if (reducedMotion) {
+      veilAmount.value = veil;
+      return;
+    }
+    if (veilFrom === null) {
+      veilAmount.value = withTiming(veil, { duration: FOG_FADE_IN_MS });
+      return;
+    }
+    veilAmount.value = veilFrom;
+    veilAmount.value = withDelay(
+      FOG_LIFT_DELAY_MS,
+      withTiming(veil, { duration: FOG_LIFT_MS, easing: Easing.out(Easing.cubic) }),
+    );
+  }, [reducedMotion, veil, veilAmount, veilFrom]);
+
+  const veilStyle = useAnimatedStyle(() => ({
+    opacity: 1 - veilAmount.value * VEILED_FADE,
+  }));
   const active = emphasis === "active";
   const showPulse = animateLight && emphasis !== "completed" && !reducedMotion;
 
@@ -189,8 +234,9 @@ export const JourneyMilestone = memo(function JourneyMilestone({
     : Math.max(LABEL_WIDTH, availableLabelWidth);
 
   return (
-    <View
+    <Animated.View
       style={[
+        veilStyle,
         styles.group,
         {
           left,
@@ -256,22 +302,16 @@ export const JourneyMilestone = memo(function JourneyMilestone({
       {active ? (
         <>
           <ActiveMilestoneKey ringHeight={ringHeight} ringWidth={ringWidth} />
-          <ActiveMilestoneCard
-            groupLeft={left}
-            groupTop={top}
-            groupWidth={groupWidth}
-            mapHeight={imageHeight}
+          <ActiveMilestoneLabel
             onPress={() => onPress(milestone)}
             questProgress={questProgress}
-            ringHeight={ringHeight}
-            ringWidth={ringWidth}
+            side={labelSide}
+            style={[labelPosition, { width: labelWidth }]}
             title={milestone.title}
-            visibleLeft={phone ? visibleImageLeft : 0}
-            visibleRight={phone ? visibleImageRight : imageWidth}
           />
         </>
       ) : null}
-    </View>
+    </Animated.View>
   );
 });
 

@@ -696,6 +696,38 @@ export const migrations: Migration[] = [
       await db.execAsync(`ALTER TABLE dreams ADD COLUMN active_milestone_uid TEXT;`);
     },
   },
+  {
+    // A quest left undone on a past day and then moved (to today, to another
+    // day, or back to its milestone) loses that day from `scheduled_date`.
+    // This keeps the miss, so Progress still counts the day as one activity
+    // not completed. Natural key (quest, date), so two devices recording the
+    // same miss converge on one row.
+    toVersion: 26,
+    up: async (db) => {
+      await db.execAsync(`
+        CREATE TABLE quest_misses (
+          id         INTEGER PRIMARY KEY AUTOINCREMENT,
+          quest_id   INTEGER NOT NULL REFERENCES quests(id) ON DELETE CASCADE,
+          date       TEXT NOT NULL,
+          uid        TEXT,
+          updated_at TEXT,
+          sync_dirty INTEGER NOT NULL DEFAULT 1,
+          UNIQUE (quest_id, date)
+        );
+        CREATE INDEX idx_quest_misses_date ON quest_misses (date);
+        CREATE UNIQUE INDEX idx_quest_misses_uid ON quest_misses (uid);
+      `);
+
+      const misses: SyncTableV17 = {
+        name: "quest_misses",
+        uid: (ref) =>
+          `(SELECT uid FROM quests WHERE quests.id = ${ref}.quest_id) ` +
+          `|| '/miss/' || ${ref}.date`,
+      };
+      await db.execAsync(syncTriggersV17(misses));
+      await db.execAsync(syncUpdateTriggerV18(misses.name));
+    },
+  },
 ];
 
 /** Global reference seeds: routine time blocks and the feeling-state catalog. */
