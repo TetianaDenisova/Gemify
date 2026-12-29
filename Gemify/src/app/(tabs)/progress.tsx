@@ -14,7 +14,6 @@ import Svg, {
 } from "react-native-svg";
 
 import { DreamForecastCard } from "@/components/DreamForecastCard";
-import { WeekBarsChart } from "@/components/WeekBarsChart";
 import { WeekChartToggle } from "@/components/WeekChartToggle";
 import { WeekPathChart } from "@/components/WeekPathChart";
 import type { FulfillmentPoint } from "@/data/progressData";
@@ -104,8 +103,10 @@ function QuestBarsChart({
     fillHeight: yFor(0) - yFor(point.percent),
     top: yFor(point.percent),
   }));
+  // Days still ahead keep only their axis label.
+  const started = bars.filter((bar) => !bar.future);
   // A tracked day at 0% still gets its "0%" label, on the axis line.
-  const labelled = bars.filter(
+  const labelled = started.filter(
     (bar) => bar.fillHeight > 0 || bar.tracked,
   );
 
@@ -159,7 +160,7 @@ function QuestBarsChart({
               y1={yFor(0)}
               y2={yFor(0)}
             />
-            {bars.map((bar) => (
+            {started.map((bar) => (
               <Rect
                 fill={BAR_TRACK_FILL}
                 height={plotHeight}
@@ -224,7 +225,13 @@ function QuestBarsChart({
           {bars.map((bar) => (
             <AppText
               align="center"
-              color={bar.current ? colors.primary : colors.textPrimary}
+              color={
+                bar.current
+                  ? colors.primary
+                  : bar.future
+                    ? colors.textMuted
+                    : colors.textPrimary
+              }
               key={`label-${bar.key}`}
               style={[
                 styles.barAxisLabel,
@@ -264,8 +271,9 @@ export default function ProgressScreen() {
       ? weeks[shownWeeksAgo]
       : (barsTab.ranges.find((range) => range.key === rangeKey) ??
         barsTab.ranges[0]);
-  // Weeks show plan vs done, as bars or a path; longer ranges percent bars.
+  // Weeks can switch from percent bars to a path of plan vs done.
   const isWeek = barsRange.period !== undefined;
+  const showPath = isWeek && chartStyle === "path";
   const { comparison, upcoming } = barsRange.summary ?? {};
 
   const weekNavigator = barsRange.period ? (
@@ -300,24 +308,15 @@ export default function ProgressScreen() {
     </View>
   ) : null;
 
-  const legendItems =
-    chartStyle === "bars"
-      ? [
-          { label: "Done", swatch: styles.legendSwatchNow },
-          { label: "Planned", swatch: styles.legendSwatchPlanned },
-          ...(barsRange.points.some((point) => point.future)
-            ? [{ label: "Ahead", swatch: styles.legendSwatchPlan }]
-            : []),
-        ]
-      : [
-          {
-            label: shownWeeksAgo === 0 ? "Done so far" : "Done",
-            swatch: styles.legendSwatchNow,
-          },
-          { label: "Plan", swatch: styles.legendSwatchPlan },
-        ];
+  const legendItems = [
+    {
+      label: shownWeeksAgo === 0 ? "Done so far" : "Done",
+      swatch: styles.legendSwatchNow,
+    },
+    { label: "Plan", swatch: styles.legendSwatchPlan },
+  ];
 
-  const weekLegend = isWeek ? (
+  const weekLegend = showPath ? (
     <View style={styles.legend}>
       {legendItems.map(({ label, swatch }) => (
         <View key={label} style={styles.legendItem}>
@@ -431,12 +430,8 @@ export default function ProgressScreen() {
                 phone && styles.chartRowPhone,
               ]}
             >
-              {isWeek ? (
-                chartStyle === "bars" ? (
-                  <WeekBarsChart phone={phone} points={barsRange.points} />
-                ) : (
-                  <WeekPathChart phone={phone} points={barsRange.points} />
-                )
+              {showPath ? (
+                <WeekPathChart phone={phone} points={barsRange.points} />
               ) : (
                 <QuestBarsChart
                   compact={compact}
@@ -673,10 +668,6 @@ const styles = StyleSheet.create({
   legendSwatchPlan: {
     borderColor: colors.textSecondary,
     borderStyle: "dashed",
-    borderWidth: 1.5,
-  },
-  legendSwatchPlanned: {
-    borderColor: colors.textSecondary,
     borderWidth: 1.5,
   },
   legendSwatchNow: {

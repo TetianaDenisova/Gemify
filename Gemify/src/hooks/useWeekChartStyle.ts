@@ -4,7 +4,7 @@ import { getSetting, setSetting } from "@/db";
 
 const WEEK_CHART_STYLE_KEY = "progress.weekChartStyle";
 
-/** `bars`: each day's plan and done. `path`: running totals over the week. */
+/** `bars`: each day's percent done. `path`: running totals over the week. */
 export type WeekChartStyle = "bars" | "path";
 
 /** Which chart the Progress week is drawn as, remembered on this device. */
