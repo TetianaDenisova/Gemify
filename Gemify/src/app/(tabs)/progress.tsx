@@ -14,10 +14,13 @@ import Svg, {
 } from "react-native-svg";
 
 import { DreamForecastCard } from "@/components/DreamForecastCard";
+import { WeekBarsChart } from "@/components/WeekBarsChart";
+import { WeekChartToggle } from "@/components/WeekChartToggle";
 import { WeekPathChart } from "@/components/WeekPathChart";
 import type { FulfillmentPoint } from "@/data/progressData";
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { useProgressStatsContent } from "@/hooks/useProgressContent";
+import { useWeekChartStyle } from "@/hooks/useWeekChartStyle";
 import {
   AppText,
   Card,
@@ -251,6 +254,7 @@ export default function ProgressScreen() {
   const [rangePickerOpen, setRangePickerOpen] = useState(false);
 
   const [weeksAgo, setWeeksAgo] = useState(0);
+  const { chartStyle, updateChartStyle } = useWeekChartStyle();
 
   const weeks = barsTab.weeks ?? [];
   // Clamped: a refresh can shorten the history under the chosen week.
@@ -260,7 +264,7 @@ export default function ProgressScreen() {
       ? weeks[shownWeeksAgo]
       : (barsTab.ranges.find((range) => range.key === rangeKey) ??
         barsTab.ranges[0]);
-  // Weeks are drawn as a path of plan vs done; longer ranges as bars.
+  // Weeks show plan vs done, as bars or a path; longer ranges percent bars.
   const isWeek = barsRange.period !== undefined;
   const { comparison, upcoming } = barsRange.summary ?? {};
 
@@ -296,65 +300,83 @@ export default function ProgressScreen() {
     </View>
   ) : null;
 
+  const legendItems =
+    chartStyle === "bars"
+      ? [
+          { label: "Done", swatch: styles.legendSwatchNow },
+          { label: "Planned", swatch: styles.legendSwatchPlanned },
+          ...(barsRange.points.some((point) => point.future)
+            ? [{ label: "Ahead", swatch: styles.legendSwatchPlan }]
+            : []),
+        ]
+      : [
+          {
+            label: shownWeeksAgo === 0 ? "Done so far" : "Done",
+            swatch: styles.legendSwatchNow,
+          },
+          { label: "Plan", swatch: styles.legendSwatchPlan },
+        ];
+
   const weekLegend = isWeek ? (
     <View style={styles.legend}>
-      <View style={styles.legendItem}>
-        <View style={[styles.legendSwatch, styles.legendSwatchNow]} />
-        <AppText color={colors.textSecondary} variant="caption">
-          {shownWeeksAgo === 0 ? "Done so far" : "Done"}
-        </AppText>
-      </View>
-      <View style={styles.legendItem}>
-        <View style={[styles.legendSwatch, styles.legendSwatchPlan]} />
-        <AppText color={colors.textSecondary} variant="caption">
-          Plan
-        </AppText>
-      </View>
+      {legendItems.map(({ label, swatch }) => (
+        <View key={label} style={styles.legendItem}>
+          <View style={[styles.legendSwatch, swatch]} />
+          <AppText color={colors.textSecondary} variant="caption">
+            {label}
+          </AppText>
+        </View>
+      ))}
     </View>
   ) : null;
 
   const rangePicker = (
     <View style={styles.rangeRow}>
-      <Pressable
-        accessibilityLabel="Choose range"
-        accessibilityRole="button"
-        onPress={() => setRangePickerOpen((open) => !open)}
-        style={({ pressed: isPressed }) => [
-          styles.rangeTrigger,
-          phone && styles.rangeTriggerPhone,
-          isPressed && pressed,
-        ]}
-      >
-        <AppText numberOfLines={1} style={styles.rangeLabel} variant="pill">
-          {barsRange.label}
-        </AppText>
-        <View style={rangePickerOpen ? styles.chevronOpen : null}>
-          <ChevronIcon color={colors.textSecondary} size={18} strokeWidth={1.8} />
-        </View>
-      </Pressable>
-      {rangePickerOpen ? (
-        <View style={styles.rangeMenu}>
-          {barsTab.ranges
-            .filter((range) => range.key !== barsRange.key)
-            .map((range, index) => (
-              <Pressable
-                key={range.key}
-                onPress={() => {
-                  setRangeKey(range.key);
-                  setRangePickerOpen(false);
-                }}
-                style={({ pressed: isPressed }) => [
-                  styles.rangeOption,
-                  index === 0 && styles.rangeOptionFirst,
-                  isPressed && pressed,
-                ]}
-              >
-                <AppText color={colors.textSecondary} variant="pill">
-                  {range.label}
-                </AppText>
-              </Pressable>
-            ))}
-        </View>
+      <View style={styles.rangePicker}>
+        <Pressable
+          accessibilityLabel="Choose range"
+          accessibilityRole="button"
+          onPress={() => setRangePickerOpen((open) => !open)}
+          style={({ pressed: isPressed }) => [
+            styles.rangeTrigger,
+            phone && styles.rangeTriggerPhone,
+            isPressed && pressed,
+          ]}
+        >
+          <AppText numberOfLines={1} style={styles.rangeLabel} variant="pill">
+            {barsRange.label}
+          </AppText>
+          <View style={rangePickerOpen ? styles.chevronOpen : null}>
+            <ChevronIcon color={colors.textSecondary} size={18} strokeWidth={1.8} />
+          </View>
+        </Pressable>
+        {rangePickerOpen ? (
+          <View style={styles.rangeMenu}>
+            {barsTab.ranges
+              .filter((range) => range.key !== barsRange.key)
+              .map((range, index) => (
+                <Pressable
+                  key={range.key}
+                  onPress={() => {
+                    setRangeKey(range.key);
+                    setRangePickerOpen(false);
+                  }}
+                  style={({ pressed: isPressed }) => [
+                    styles.rangeOption,
+                    index === 0 && styles.rangeOptionFirst,
+                    isPressed && pressed,
+                  ]}
+                >
+                  <AppText color={colors.textSecondary} variant="pill">
+                    {range.label}
+                  </AppText>
+                </Pressable>
+              ))}
+          </View>
+        ) : null}
+      </View>
+      {isWeek ? (
+        <WeekChartToggle onChange={updateChartStyle} value={chartStyle} />
       ) : null}
     </View>
   );
@@ -410,7 +432,11 @@ export default function ProgressScreen() {
               ]}
             >
               {isWeek ? (
-                <WeekPathChart phone={phone} points={barsRange.points} />
+                chartStyle === "bars" ? (
+                  <WeekBarsChart phone={phone} points={barsRange.points} />
+                ) : (
+                  <WeekPathChart phone={phone} points={barsRange.points} />
+                )
               ) : (
                 <QuestBarsChart
                   compact={compact}
@@ -628,10 +654,11 @@ const styles = StyleSheet.create({
     ...textGlow(colors.primaryGlow, 12),
   },
   legend: {
+    columnGap: spacing.md,
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: spacing.md,
     marginTop: spacing.sm,
+    rowGap: spacing.xs,
   },
   legendItem: {
     alignItems: "center",
@@ -646,6 +673,10 @@ const styles = StyleSheet.create({
   legendSwatchPlan: {
     borderColor: colors.textSecondary,
     borderStyle: "dashed",
+    borderWidth: 1.5,
+  },
+  legendSwatchPlanned: {
+    borderColor: colors.textSecondary,
     borderWidth: 1.5,
   },
   legendSwatchNow: {
@@ -687,8 +718,14 @@ const styles = StyleSheet.create({
   rangeOptionFirst: {
     borderTopWidth: 0,
   },
+  rangePicker: {
+    flex: 1,
+  },
   /** Its own stacking context, so the open menu covers the chart below. */
   rangeRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
     zIndex: 20,
   },
   rangeTrigger: {

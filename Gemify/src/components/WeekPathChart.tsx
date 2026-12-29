@@ -2,36 +2,23 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Circle, Line, Polyline } from "react-native-svg";
 
+import {
+  AXIS_WIDTH,
+  LABEL_HEIGHT,
+  WeekChartGrid,
+  WeekChartLabels,
+  weekChartScale,
+  weekChartStyles,
+} from "@/components/weekChartParts";
 import type { FulfillmentPoint } from "@/data/progressData";
 import { AppText } from "@/shared/components";
 import { colors } from "@/theme/colors";
-import { fontSizes, lineHeights, withOpacity } from "@/theme/theme";
 
-const PLOT_HEIGHT = 150;
-const PLOT_HEIGHT_PHONE = 120;
-/** Room above the plot for the week's total over the last point. */
-const TOP_PAD = 26;
-const X_LABEL_HEIGHT = 26;
-const AXIS_WIDTH = 28;
-const LABEL_HEIGHT = lineHeights.xs;
 const LABEL_WIDTH = 110;
 /** Late in the week the done count needs this much room under the plan line. */
 const LATE_LABEL_GAP = 36;
 /** From this slot on, labels sit left of the marker: no room to its right. */
 const LATE_SLOT = 5;
-const TICK_STEPS = [1, 2, 5, 10, 25, 50, 100, 250, 500] as const;
-
-const AXIS_STROKE = withOpacity(colors.textPrimary, 0.32);
-const GRID_STROKE = withOpacity(colors.textPrimary, 0.13);
-
-function ticksFor(max: number): number[] {
-  const step =
-    TICK_STEPS.find((candidate) => max / candidate <= 2.5) ??
-    TICK_STEPS[TICK_STEPS.length - 1];
-  const ticks: number[] = [];
-  for (let tick = 0; tick <= max; tick += step) ticks.push(tick);
-  return ticks;
-}
 
 /**
  * The week as a path: a dashed line of everything planned, running up to
@@ -46,8 +33,6 @@ export function WeekPathChart({
 }) {
   const [width, setWidth] = useState(0);
 
-  const plotHeight = phone ? PLOT_HEIGHT_PHONE : PLOT_HEIGHT;
-  const axisY = TOP_PAD + plotHeight;
   const slot = (width - AXIS_WIDTH) / Math.max(points.length, 1);
 
   const days = points.map((point, index) => ({
@@ -57,9 +42,8 @@ export function WeekPathChart({
     x: AXIS_WIDTH + slot * (index + 0.5),
   }));
   const total = days[days.length - 1]?.planned ?? 0;
-  const max = Math.max(total, 1);
-  // A little headroom keeps the last marker off the top edge.
-  const yFor = (count: number) => axisY - (count / (max * 1.05)) * plotHeight;
+  const scale = weekChartScale(total, phone);
+  const { axisY, yFor } = scale;
 
   // Today, or the last day of a week that is over.
   const walked = days.filter((day) => !day.future);
@@ -108,35 +92,15 @@ export function WeekPathChart({
       accessible
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       style={[
-        styles.canvas,
-        phone && styles.canvasPhone,
-        { height: axisY + X_LABEL_HEIGHT },
+        weekChartStyles.canvas,
+        phone && weekChartStyles.canvasPhone,
+        { height: scale.height },
       ]}
     >
       {width > 0 && marker && labelX ? (
         <>
           <Svg height={axisY + 8} width={width}>
-            <Line
-              stroke={AXIS_STROKE}
-              strokeWidth={1.2}
-              x1={AXIS_WIDTH}
-              x2={AXIS_WIDTH}
-              y1={TOP_PAD}
-              y2={axisY}
-            />
-            {ticksFor(max).map((tick) => (
-              <Line
-                key={tick}
-                stroke={tick === 0 ? AXIS_STROKE : GRID_STROKE}
-                strokeDasharray={tick === 0 ? undefined : "2 7"}
-                strokeLinecap="round"
-                strokeWidth={tick === 0 ? 1.2 : 1}
-                x1={AXIS_WIDTH}
-                x2={width}
-                y1={yFor(tick)}
-                y2={yFor(tick)}
-              />
-            ))}
+            <WeekChartGrid scale={scale} width={width} />
             <Polyline
               fill="none"
               points={planLine.join(" ")}
@@ -190,7 +154,12 @@ export function WeekPathChart({
             <AppText
               color={colors.textPrimary}
               numberOfLines={1}
-              style={[styles.countLabel, labelX, { top: plannedTop }]}
+              style={[
+                weekChartStyles.countLabel,
+                styles.countLabel,
+                labelX,
+                { top: plannedTop },
+              ]}
             >
               {marker.planned} planned
             </AppText>
@@ -199,7 +168,12 @@ export function WeekPathChart({
             <AppText
               color={colors.primary}
               numberOfLines={1}
-              style={[styles.countLabel, labelX, { top: doneTop }]}
+              style={[
+                weekChartStyles.countLabel,
+                styles.countLabel,
+                labelX,
+                { top: doneTop },
+              ]}
             >
               {apart
                 ? `${marker.done} done`
@@ -212,7 +186,7 @@ export function WeekPathChart({
               color={colors.textPrimary}
               numberOfLines={1}
               style={[
-                styles.countLabel,
+                weekChartStyles.countLabel,
                 {
                   left: days[days.length - 1].x - slot / 2,
                   top: yFor(total) - LABEL_HEIGHT - 6,
@@ -224,40 +198,7 @@ export function WeekPathChart({
             </AppText>
           ) : null}
 
-          {ticksFor(max).map((tick) => (
-            <AppText
-              color={colors.textMuted}
-              key={`tick-${tick}`}
-              numberOfLines={1}
-              style={[styles.tickLabel, { top: yFor(tick) - LABEL_HEIGHT / 2 }]}
-              variant="caption"
-            >
-              {tick}
-            </AppText>
-          ))}
-          {days.map((day) => (
-            <AppText
-              align="center"
-              color={
-                day.current
-                  ? colors.primary
-                  : day.future
-                    ? colors.textMuted
-                    : colors.textPrimary
-              }
-              key={`label-${day.key}`}
-              numberOfLines={1}
-              style={[
-                styles.dayLabel,
-                phone && styles.dayLabelPhone,
-                // "Today" outgrows a slot on the narrowest phones.
-                { left: day.x - slot / 2 - 4, width: slot + 8 },
-              ]}
-              variant="pill"
-            >
-              {day.label}
-            </AppText>
-          ))}
+          <WeekChartLabels days={days} phone={phone} scale={scale} slot={slot} />
         </>
       ) : null}
     </View>
@@ -266,39 +207,7 @@ export function WeekPathChart({
 
 // Labels are absolutely positioned over the SVG plot, hence local styles.
 const styles = StyleSheet.create({
-  canvas: {
-    flex: 1,
-    minWidth: 0,
-  },
-  /** Stacked in a column, `flex: 1` would collapse the plot. */
-  canvasPhone: {
-    flexBasis: "auto",
-    flexGrow: 0,
-    flexShrink: 0,
-  },
   countLabel: {
-    fontSize: fontSizes.xs,
-    fontWeight: "700",
-    lineHeight: LABEL_HEIGHT,
-    position: "absolute",
     width: LABEL_WIDTH,
-  },
-  dayLabel: {
-    bottom: 0,
-    fontSize: fontSizes.md,
-    lineHeight: lineHeights.md,
-    position: "absolute",
-  },
-  dayLabelPhone: {
-    fontSize: fontSizes.xs,
-    lineHeight: lineHeights.xs,
-  },
-  tickLabel: {
-    fontSize: fontSizes.xs,
-    left: 0,
-    lineHeight: LABEL_HEIGHT,
-    position: "absolute",
-    textAlign: "right",
-    width: AXIS_WIDTH - 6,
   },
 });

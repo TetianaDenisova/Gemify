@@ -27,6 +27,41 @@ export function ArchiveIcon({
   );
 }
 
+export function BarsChartIcon({
+  color = colors.primary,
+  size = 24,
+  strokeWidth = 2,
+}: IconProps) {
+  return (
+    <Svg fill="none" height={size} viewBox="0 0 24 24" width={size}>
+      <Path
+        d="M5 20v-7M12 20V4M19 20V9"
+        stroke={color}
+        strokeLinecap="round"
+        strokeWidth={strokeWidth * 1.6}
+      />
+    </Svg>
+  );
+}
+
+export function LineChartIcon({
+  color = colors.primary,
+  size = 24,
+  strokeWidth = 2,
+}: IconProps) {
+  return (
+    <Svg fill="none" height={size} viewBox="0 0 24 24" width={size}>
+      <Path
+        d="M3 18l6-6 4 3 8-9"
+        stroke={color}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={strokeWidth}
+      />
+    </Svg>
+  );
+}
+
 export function LockIcon({
   color = colors.primary,
   size = 24,
