@@ -14,6 +14,7 @@ import Svg, {
 } from "react-native-svg";
 
 import { DreamForecastCard } from "@/components/DreamForecastCard";
+import { WeekPathChart } from "@/components/WeekPathChart";
 import type { FulfillmentPoint } from "@/data/progressData";
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { useProgressStatsContent } from "@/hooks/useProgressContent";
@@ -57,13 +58,6 @@ const BAR_MAX_WIDTH_PHONE = 24;
 const BAR_TRACK_FILL = "rgba(133, 149, 199, 0.18)";
 const BAR_AXIS_STROKE = "rgba(246, 232, 200, 0.32)";
 const CHART_GRID_STROKE = "rgba(246, 232, 200, 0.13)";
-/** Days still ahead: an empty dashed track, so they don't read as 0%. */
-const BAR_FUTURE_STROKE = "rgba(246, 232, 200, 0.16)";
-/** Last week's bar, outlined behind this week's narrower gold one. */
-const BAR_GHOST_STROKE = "rgba(133, 149, 199, 0.75)";
-const BAR_GHOST_FILL = "rgba(133, 149, 199, 0.12)";
-/** The gold bar's share of the slot width when it sits inside a ghost. */
-const BAR_GHOST_INNER = 0.55;
 /** Gradient id of the gold bar fill, defined inside the bars chart. */
 const BAR_FILL = "url(#questBarFill)";
 
@@ -101,24 +95,15 @@ function QuestBarsChart({
     ),
   );
 
-  // With last week to compare, its outline takes the track's place and this
-  // week's bar narrows inside it.
-  const ghosted = points.some((point) => point.previousPercent !== undefined);
-  const fillWidth = ghosted ? barWidth * BAR_GHOST_INNER : barWidth;
-
   const bars = points.map((point, index) => ({
     ...point,
     center: plotLeft + slot * (index + 0.5),
     fillHeight: yFor(0) - yFor(point.percent),
-    ghostHeight:
-      point.previousPercent === undefined
-        ? 0
-        : Math.max(yFor(0) - yFor(point.previousPercent), barWidth / 2),
     top: yFor(point.percent),
   }));
   // A tracked day at 0% still gets its "0%" label, on the axis line.
   const labelled = bars.filter(
-    (bar) => !bar.future && (bar.fillHeight > 0 || bar.tracked),
+    (bar) => bar.fillHeight > 0 || bar.tracked,
   );
 
   return (
@@ -171,46 +156,17 @@ function QuestBarsChart({
               y1={yFor(0)}
               y2={yFor(0)}
             />
-            {bars.map((bar) =>
-              bar.future ? (
-                <Rect
-                  fill="none"
-                  height={plotHeight - 1}
-                  key={`track-${bar.key}`}
-                  rx={barWidth / 2}
-                  stroke={BAR_FUTURE_STROKE}
-                  strokeDasharray="3 4"
-                  strokeWidth={1}
-                  width={barWidth - 1}
-                  x={bar.center - barWidth / 2 + 0.5}
-                  y={yFor(100) + 0.5}
-                />
-              ) : ghosted ? (
-                bar.ghostHeight > 0 ? (
-                  <Rect
-                    fill={BAR_GHOST_FILL}
-                    height={bar.ghostHeight - 0.75}
-                    key={`track-${bar.key}`}
-                    rx={barWidth / 2}
-                    stroke={BAR_GHOST_STROKE}
-                    strokeWidth={1.5}
-                    width={barWidth - 1.5}
-                    x={bar.center - barWidth / 2 + 0.75}
-                    y={yFor(0) - bar.ghostHeight + 0.75}
-                  />
-                ) : null
-              ) : (
-                <Rect
-                  fill={BAR_TRACK_FILL}
-                  height={plotHeight}
-                  key={`track-${bar.key}`}
-                  rx={barWidth / 2}
-                  width={barWidth}
-                  x={bar.center - barWidth / 2}
-                  y={yFor(100)}
-                />
-              ),
-            )}
+            {bars.map((bar) => (
+              <Rect
+                fill={BAR_TRACK_FILL}
+                height={plotHeight}
+                key={`track-${bar.key}`}
+                rx={barWidth / 2}
+                width={barWidth}
+                x={bar.center - barWidth / 2}
+                y={yFor(100)}
+              />
+            ))}
             {bars
               .filter((bar) => bar.fillHeight > 0)
               .map((bar) => (
@@ -218,9 +174,9 @@ function QuestBarsChart({
                   fill={BAR_FILL}
                   height={bar.fillHeight}
                   key={`fill-${bar.key}`}
-                  rx={Math.min(fillWidth / 2, bar.fillHeight / 2)}
-                  width={fillWidth}
-                  x={bar.center - fillWidth / 2}
+                  rx={Math.min(barWidth / 2, bar.fillHeight / 2)}
+                  width={barWidth}
+                  x={bar.center - barWidth / 2}
                   y={bar.top}
                 />
               ))}
@@ -265,13 +221,7 @@ function QuestBarsChart({
           {bars.map((bar) => (
             <AppText
               align="center"
-              color={
-                bar.current
-                  ? colors.primary
-                  : bar.future
-                    ? colors.textMuted
-                    : colors.textPrimary
-              }
+              color={bar.current ? colors.primary : colors.textPrimary}
               key={`label-${bar.key}`}
               style={[
                 styles.barAxisLabel,
@@ -310,10 +260,9 @@ export default function ProgressScreen() {
       ? weeks[shownWeeksAgo]
       : (barsTab.ranges.find((range) => range.key === rangeKey) ??
         barsTab.ranges[0]);
-  const hasGhosts = barsRange.points.some(
-    (point) => point.previousPercent !== undefined,
-  );
-  const comparison = barsRange.summary?.comparison;
+  // Weeks are drawn as a path of plan vs done; longer ranges as bars.
+  const isWeek = barsRange.period !== undefined;
+  const { comparison, upcoming } = barsRange.summary ?? {};
 
   const weekNavigator = barsRange.period ? (
     <View style={styles.weekNav}>
@@ -347,18 +296,18 @@ export default function ProgressScreen() {
     </View>
   ) : null;
 
-  const ghostLegend = hasGhosts ? (
+  const weekLegend = isWeek ? (
     <View style={styles.legend}>
       <View style={styles.legendItem}>
         <View style={[styles.legendSwatch, styles.legendSwatchNow]} />
         <AppText color={colors.textSecondary} variant="caption">
-          {barsRange.period?.title ?? "This week"}
+          {shownWeeksAgo === 0 ? "Done so far" : "Done"}
         </AppText>
       </View>
       <View style={styles.legendItem}>
-        <View style={[styles.legendSwatch, styles.legendSwatchGhost]} />
+        <View style={[styles.legendSwatch, styles.legendSwatchPlan]} />
         <AppText color={colors.textSecondary} variant="caption">
-          Week before
+          Plan
         </AppText>
       </View>
     </View>
@@ -421,7 +370,7 @@ export default function ProgressScreen() {
           {barsTab.label}
         </AppText>
       {progressContent.hasChartData ? weekNavigator : null}
-      {progressContent.hasChartData ? ghostLegend : null}
+      {progressContent.hasChartData ? weekLegend : null}
       {!progressContent.hasChartData ? (
           <View
             style={[styles.emptyState, compact && styles.emptyStateCompact]}
@@ -460,11 +409,15 @@ export default function ProgressScreen() {
                 phone && styles.chartRowPhone,
               ]}
             >
-              <QuestBarsChart
-                compact={compact}
-                phone={phone}
-                points={barsRange.points}
-              />
+              {isWeek ? (
+                <WeekPathChart phone={phone} points={barsRange.points} />
+              ) : (
+                <QuestBarsChart
+                  compact={compact}
+                  phone={phone}
+                  points={barsRange.points}
+                />
+              )}
               {barsRange.summary ? (
                 phone ? (
                   // Stacked under the bars, the average reads as a footer
@@ -485,6 +438,11 @@ export default function ProgressScreen() {
                     <AppText color={colors.textSecondary} variant="bodySmall">
                       {barsRange.summary.caption}
                     </AppText>
+                    {upcoming ? (
+                      <AppText color={colors.textPrimary} variant="bodySmall">
+                        {upcoming}
+                      </AppText>
+                    ) : null}
                     {comparison ? (
                       <AppText
                         color={colors.textMuted}
@@ -525,6 +483,11 @@ export default function ProgressScreen() {
                       >
                         {barsRange.summary.caption}
                       </AppText>
+                      {upcoming ? (
+                        <AppText align="center" color={colors.textPrimary} variant="bodySmall">
+                          {upcoming}
+                        </AppText>
+                      ) : null}
                       {comparison ? (
                         <AppText
                           align="center"
@@ -680,9 +643,9 @@ const styles = StyleSheet.create({
     height: spacing.sm,
     width: spacing.sm,
   },
-  legendSwatchGhost: {
-    backgroundColor: BAR_GHOST_FILL,
-    borderColor: BAR_GHOST_STROKE,
+  legendSwatchPlan: {
+    borderColor: colors.textSecondary,
+    borderStyle: "dashed",
     borderWidth: 1.5,
   },
   legendSwatchNow: {

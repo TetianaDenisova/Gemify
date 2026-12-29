@@ -45,12 +45,12 @@ export interface FulfillmentPoint {
   percent: number;
   /** True for the bucket containing today — highlighted in the bars chart. */
   current?: boolean;
-  /** Bucket lies after today — drawn as an empty dashed track. */
+  /** Bucket lies after today — the done line stops before it. */
   future?: boolean;
   /** Something was due in the bucket, so a 0% is a real 0%, not "nothing". */
   tracked?: boolean;
-  /** Same bucket one period earlier — drawn as a ghost outline behind the bar. */
-  previousPercent?: number;
+  /** Running totals since the range began. Set on the days of a week. */
+  cumulative?: { done: number; planned: number };
 }
 
 export type FulfillmentChartKind = "line" | "bars";
@@ -60,6 +60,8 @@ export interface FulfillmentSummary {
   eyebrow: string;
   percent: number;
   caption: string;
+  /** "33 more planned by Sunday" — what the current week still holds. */
+  upcoming?: string;
   /** "Last week by Tuesday: 73%" — the previous period, compared like for like. */
   comparison?: string;
 }

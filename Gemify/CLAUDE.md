@@ -65,7 +65,7 @@ Centralized design tokens in `src/theme/`:
 
 ### Feature components
 - `src/components/home/` — HomeHeader, GoalCard, TodayProgressCard, DayCompleteCard
-- `src/components/` — JourneyMapScroll (zoomable canvas), JourneyMilestone(+Label) (memoized — keep `onPress` stable with `useCallback`), JourneyMapControls, TimeBlockCard/Tabs, HabitItem, DatePickerModal, QuestActions, QuestPickerSheet
+- `src/components/` — WeekPathChart (Progress week: plan vs done), JourneyMapScroll (zoomable canvas), JourneyMilestone(+Label) (memoized — keep `onPress` stable with `useCallback`), JourneyMapControls, TimeBlockCard/Tabs, HabitItem, DatePickerModal, QuestActions, QuestPickerSheet
 - `src/components/dream-flow/` — the four dream-creation steps, all hosted by `create-goal` on one shared background (`DreamFlowScene`). `transition.tsx` holds the motion: wrap each row of a step in `StepRow`; step changes run off one Reanimated clock
 - Feature components consume the shared layer internally; keep them in `src/components/`, not `src/shared/`.
 - All styled with exported `StyleSheet` objects; no CSS or styled-components

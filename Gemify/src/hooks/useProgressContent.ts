@@ -206,9 +206,9 @@ function goalRange(
   };
 }
 
-/** Every local date in an inclusive YYYY-MM-DD range, capped at today. */
-function datesInRange(start: string, end: string, today: string): string[] {
-  const last = end < today ? end : today;
+/** Every local date in an inclusive YYYY-MM-DD range, capped at `through`. */
+function datesInRange(start: string, end: string, through: string): string[] {
+  const last = end < through ? end : through;
   if (start > last) return [];
 
   const dates: string[] = [];
@@ -222,19 +222,21 @@ function datesInRange(start: string, end: string, today: string): string[] {
 }
 
 type Counts = { done: number; total: number };
+type CompletionCounter = (bucket: Bucket, through?: string) => Counts;
 
 const percentOf = ({ done, total }: Counts) =>
   total > 0 ? Math.round((done / total) * 100) : 0;
 
 /**
  * Counts, for any bucket, the due quests and scheduled habit occurrences in
- * it (up to today) and how many of them were done.
+ * it and how many of them were done. Stops at today unless `through` names a
+ * later day, which adds what is planned up to it.
  */
 function completionCounter(
   quests: Quest[],
   misses: QuestMiss[],
   habits: HabitProgress[],
-): (bucket: Bucket) => Counts {
+): CompletionCounter {
   const today = toDateKey(new Date());
   const scheduledOn = new Map(
     quests.map((quest) => [quest.id, quest.scheduledDate]),
@@ -248,13 +250,13 @@ function completionCounter(
       ),
   );
 
-  return (bucket) => {
+  return (bucket, through = today) => {
     const scheduled = quests.filter(
       (quest) =>
         quest.scheduledDate !== null &&
         quest.scheduledDate >= bucket.start &&
         quest.scheduledDate <= bucket.end &&
-        quest.scheduledDate <= today,
+        quest.scheduledDate <= through,
     );
     const questDone = scheduled.filter((quest) => quest.isDone).length;
     // Days a quest was left undone and then moved: still due that day, never
@@ -269,7 +271,7 @@ function completionCounter(
 
     let done = questDone;
     let total = scheduled.length + missed;
-    const dates = datesInRange(bucket.start, bucket.end, today);
+    const dates = datesInRange(bucket.start, bucket.end, through);
     habits.forEach(({ scheduleDays, trackingStart }, index) => {
       for (const dateKey of dates) {
         if (dateKey < trackingStart) continue;
@@ -297,14 +299,14 @@ function activitiesCaption({ done, total }: Counts): string {
 
 /** Per-bucket completion rate of due quests and scheduled habit occurrences. */
 function completionRange(
-  count: (bucket: Bucket) => Counts,
+  count: CompletionCounter,
   buckets: Bucket[],
   key: string,
   label: string,
   eyebrow: string,
 ): FulfillmentRange {
   const today = toDateKey(new Date());
-  const counts = buckets.map(count);
+  const counts = buckets.map((bucket) => count(bucket));
   const range = sumCounts(counts);
 
   return {
@@ -312,7 +314,6 @@ function completionRange(
     label,
     points: buckets.map((bucket, index) => ({
       current: bucket.start <= today && today <= bucket.end,
-      future: bucket.start > today,
       key: bucket.key,
       label: bucket.label,
       percent: percentOf(counts[index]),
@@ -347,16 +348,16 @@ function weekTitle(weeksAgo: number): string {
 /**
  * This week and the weeks before it, newest first, back to the start of the
  * loaded history and no further than the oldest week with anything due. Each
- * day carries the same weekday of the week before as its ghost bar.
+ * day carries the week's running totals, planned ones through Sunday.
  */
-function completionWeeks(count: (bucket: Bucket) => Counts): FulfillmentRange[] {
+function completionWeeks(count: CompletionCounter): FulfillmentRange[] {
   const today = toDateKey(new Date());
   const historyStart = sixMonthBuckets()[0].start;
   const weeks: { buckets: Bucket[]; counts: Counts[] }[] = [];
   for (let weeksAgo = 0; ; weeksAgo += 1) {
     const buckets = weekBuckets(weeksAgo);
     if (buckets[6].end < historyStart) break;
-    weeks.push({ buckets, counts: buckets.map(count) });
+    weeks.push({ buckets, counts: buckets.map((bucket) => count(bucket)) });
   }
 
   let oldest = 0;
@@ -367,6 +368,13 @@ function completionWeeks(count: (bucket: Bucket) => Counts): FulfillmentRange[] 
   return weeks.slice(0, oldest + 1).map(({ buckets, counts }, weeksAgo) => {
     const previous = weeks[weeksAgo + 1]?.counts;
     const range = sumCounts(counts);
+
+    // The averages stop at today; the plan runs on to the end of the week.
+    const planned = buckets.map((bucket) => count(bucket, bucket.end));
+    const ahead = sumCounts(
+      planned.filter((_, index) => buckets[index].start > today),
+    );
+    const remaining = ahead.total - ahead.done;
 
     let comparison: string | undefined;
     if (previous && sumCounts(previous).total > 0) {
@@ -397,16 +405,18 @@ function completionWeeks(count: (bucket: Bucket) => Counts): FulfillmentRange[] 
         key: bucket.key,
         label: bucket.start === today ? "Today" : bucket.label,
         percent: percentOf(counts[index]),
-        previousPercent:
-          previous && previous[index].total > 0
-            ? percentOf(previous[index])
-            : undefined,
+        cumulative: {
+          done: sumCounts(counts.slice(0, index + 1)).done,
+          planned: sumCounts(planned.slice(0, index + 1)).total,
+        },
         tracked: counts[index].total > 0,
       })),
       summary: {
         eyebrow: "Weekly Average",
         percent: percentOf(range),
         caption: activitiesCaption(range),
+        upcoming:
+          remaining > 0 ? `${remaining} more planned by Sunday` : undefined,
         comparison,
       },
     };
