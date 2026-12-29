@@ -149,8 +149,6 @@ type MilestoneQuestCounts = { completed: number; total: number };
 type MilestoneModalProps = {
   onClose: () => void;
   onDelete: () => void;
-  /** Switches the open read-only card into the editor. */
-  onEdit: () => void;
   onOpenQuests: () => void;
   onSave: (values: MilestoneFormValues) => void;
   /** Saves one field from the read-only card, which stays open. */
@@ -428,7 +426,6 @@ function MilestoneFieldInput({
 function MilestoneModal({
   onClose,
   onDelete,
-  onEdit,
   onOpenQuests,
   onSave,
   onSaveField,
@@ -947,25 +944,6 @@ function MilestoneModal({
                       ))}
                     </View>
                   </View>
-                ) : null}
-
-                {mode === "view" ? (
-                  <Pressable
-                    accessibilityLabel="Edit the whole step"
-                    accessibilityRole="button"
-                    hitSlop={spacing.sm}
-                    onPress={onEdit}
-                    style={({ pressed }) => [
-                      styles.quickAddMore,
-                      styles.editStepLink,
-                      pressed && pressedStyle,
-                    ]}
-                  >
-                    <PencilIcon color={colors.primary} size={iconSizes.sm} />
-                    <AppText color={colors.primary} variant="eyebrow">
-                      EDIT STEP · PHOTO · DELETE
-                    </AppText>
-                  </Pressable>
                 ) : null}
               </ScrollView>
 
@@ -2154,11 +2132,6 @@ export function GoalJourneyMapScreen() {
       <MilestoneModal
         onClose={() => setModalState(null)}
         onDelete={handleDelete}
-        onEdit={() => {
-          if (modalState?.mode === "view") {
-            setModalState({ milestone: modalState.milestone, mode: "edit" });
-          }
-        }}
         onOpenQuests={() => {
           const displayId =
             modalState && modalState.mode !== "add"
@@ -2539,10 +2512,6 @@ const styles = StyleSheet.create({
   /** The one-field editor sits at the top, clear of the keyboard. */
   fieldEditOverlay: {
     justifyContent: "flex-start",
-  },
-  editStepLink: {
-    alignSelf: "center",
-    marginTop: spacing.md,
   },
   confirmCard: {
     backgroundColor: colors.surfaceCard,
