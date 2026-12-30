@@ -43,11 +43,11 @@ const BACKUP_TABLES = [
 /**
  * Sync bookkeeping the import must not carry over. `uid` is kept — it is the
  * row's identity across devices — but the clock and the unpushed flag are
- * restamped afterwards, and a storage key from another account would never
- * resolve, so its photo re-uploads instead.
+ * restamped afterwards. A restored photo file is uploaded afresh, so its old
+ * storage key goes too; without a file the key is kept (`insertImportedRow`),
+ * as it may be the only link left to the photo.
  */
 const RESTORE_SKIPPED_COLUMNS = new Set([
-  "photo_remote_key",
   "sync_dirty",
   "updated_at",
 ]);
@@ -309,6 +309,11 @@ const backupUpgrades: BackupUpgrade[] = [
   {
     // v26 records missed quest days; older backups simply have none.
     toVersion: 26,
+    up: () => {},
+  },
+  {
+    // v27 queues cloud photo deletions, which is this device's own state.
+    toVersion: 27,
     up: () => {},
   },
 ];
@@ -697,9 +702,11 @@ async function insertImportedRow(
   overrides: Row = {},
 ): Promise<number> {
   const row = { ...source, ...overrides };
+  const hasPhoto = Boolean(row.photo_uri ?? row.uri);
   const columns = Object.keys(row).filter(
     (column) =>
       column !== "id" &&
+      !(hasPhoto && column === "photo_remote_key") &&
       /^[a-z_]+$/.test(column) &&
       !RESTORE_SKIPPED_COLUMNS.has(column),
   );

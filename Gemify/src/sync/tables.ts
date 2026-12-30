@@ -9,6 +9,8 @@
  * key is what syncs).
  */
 export type SyncPhotoColumn = {
+  /** What `uriColumn` holds while this device has no file for the photo. */
+  emptyUri: "" | null;
   /** Column holding the Supabase Storage object key; travels with the row. */
   keyColumn: string;
   /** Column holding the on-device file URI; never leaves the device. */
@@ -23,7 +25,7 @@ export type SyncTableSpec = {
 };
 
 const PHOTO: readonly SyncPhotoColumn[] = [
-  { keyColumn: "photo_remote_key", uriColumn: "photo_uri" },
+  { emptyUri: null, keyColumn: "photo_remote_key", uriColumn: "photo_uri" },
 ];
 
 /**
@@ -63,7 +65,10 @@ export const SYNC_TABLES: readonly SyncTableSpec[] = [
   {
     foreignKeys: { moment_id: "timeline_moments" },
     name: "timeline_moment_photos",
-    photos: [{ keyColumn: "photo_remote_key", uriColumn: "uri" }],
+    // The column is NOT NULL, hence the empty string.
+    photos: [
+      { emptyUri: "", keyColumn: "photo_remote_key", uriColumn: "uri" },
+    ],
   },
 ];
 

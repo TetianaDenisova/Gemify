@@ -35,8 +35,11 @@ async function persistWebPhoto(uri: string): Promise<string> {
   if (!uri.startsWith("blob:")) return uri;
 
   const response = await fetch(uri);
-  const blob = await response.blob();
+  return blobToDataUri(await response.blob());
+}
 
+/** Web only: the self-contained form photos are stored in there. */
+export function blobToDataUri(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(reader.error);

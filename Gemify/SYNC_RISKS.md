@@ -27,9 +27,10 @@ is wrong but nothing reaches it yet).
 | [4](#4-the-auth-session-store-opens-a-second-database-on-web) | The auth session store opens a second database on web | 🔴 | fixed (undeployed) |
 | [5](#5-one-unwritable-row-poisons-every-future-pull) | One unwritable row poisons every future pull | 🔴 | open |
 | [6](#6-a-child-whose-parent-arrives-later-is-dropped-for-good) | A child whose parent arrives later is dropped for good | 🟠 | open |
-| [7](#7-an-edit-made-during-a-push-is-lost) | An edit made during a push is lost | 🟠 | open |
+| [7](#7-an-edit-made-during-a-push-is-lost) | An edit made during a push is lost | 🟠 | fixed |
 | [8](#8-an-old-app-version-erases-columns-it-has-never-heard-of) | An old app version erases columns it has never heard of | 🟠 | open |
-| [9](#9-photos-do-not-sync-on-web-in-either-direction) | Photos do not sync on web, in either direction | 🟠 | by design |
+| [9](#9-photos-do-not-sync-on-web-in-either-direction) | Photos do not sync on web, in either direction | 🟠 | fixed |
+| [9a](#9a-a-photo-changed-on-one-device-stayed-old-on-the-others) | A photo changed on one device stayed old on the others | 🟠 | fixed |
 | [10](#10-a-photo-upload-failure-aborts-the-whole-push) | A photo upload failure aborts the whole push | 🟡 | open |
 | [11](#11-a-wrong-device-clock-wins-every-conflict) | A wrong device clock wins every conflict | 🟠 | open |
 | [12](#12-signing-into-a-second-account-copies-the-journey-into-it) | Signing into a second account copies the journey into it | 🟠 | by design |
@@ -39,7 +40,7 @@ is wrong but nothing reaches it yet).
 | [15](#15-restoring-a-backup-overwrites-the-other-device) | Restoring a backup overwrites the other device | 🟠 | by design |
 | [16](#16-a-signed-in-device-never-reports-a-failing-sync) | A signed-in device never reports a failing sync | 🟠 | open |
 | [17](#17-the-pull-cursor-stalls-behind-an-unknown-table) | The pull cursor stalls behind an unknown table | 🟡 | by design |
-| [18](#18-deleted-rows-leave-their-photos-in-the-bucket-forever) | Deleted rows leave their photos in the bucket forever | 🟡 | open |
+| [18](#18-deleted-rows-leave-their-photos-in-the-bucket-forever) | Deleted rows leave their photos in the bucket forever | 🟡 | fixed |
 | [19](#19-a-nullable-foreign-key-would-stop-a-row-syncing-forever) | A nullable foreign key would stop a row syncing forever | 🟠 | latent |
 | [20](#20-dreamsseed_key-is-unique-and-nothing-resolves-a-clash) | `dreams.seed_key` is UNIQUE and nothing resolves a clash | 🔴 | latent |
 
@@ -177,14 +178,11 @@ behind the cursor and is never read again.
 
 ### 7. An edit made during a push is lost
 
-🟠 · open
+🟢 · **fixed 2026-12-29**
 
-`pushChanges` reads the dirty rows, uploads them, then clears `sync_dirty` for
-the uids it sent (`src/sync/engine.ts:125-146`). An edit landing between the read
-and the clear re-raises the flag — and then `clearDirty` lowers it again. The
-edit stays on the device, unpushed, until something else touches the row.
-
-Narrow window (an edit during an in-flight request), no error, no trace.
+`clearDirty` lowered the flag for every row it had sent, including one edited
+while the request was in flight, so that edit was never pushed. It now lowers
+the flag only while the row still carries the timestamp that was sent.
 
 ### 8. An old app version erases columns it has never heard of
 
@@ -280,17 +278,11 @@ backup on one device rolls the other device back by two weeks on the next sync.
 
 ### 9. Photos do not sync on web, in either direction
 
-🟠 · by design, undocumented in the UI
+🟢 · **fixed 2026-12-29**
 
-`uploadRowPhotos` and `downloadMissingPhotos` both return early on web
-(`src/sync/photos.ts`), and the URI column is excluded from the synced columns
-anyway (`getSyncedColumns` filters `photos[].uriColumn`). So:
-
-- a photo added on web never leaves the browser, despite the comment in
-  `photos.ts` suggesting the data URI travels in the row — it does not;
-- a photo added on the phone never appears on web, only the row it belongs to.
-
-Nothing in the UI says so.
+Web skipped photo upload and download entirely. It now does both, like the
+phone; the only difference is that a photo is kept as a data URI in the row
+instead of a file.
 
 ### 10. A photo upload failure aborts the whole push
 
@@ -302,12 +294,34 @@ expired token, a corrupted local file — fails the entire sync, including the
 rows that had nothing to do with photos. The download side is the opposite: it
 swallows per-file failures and retries next time (`src/sync/photos.ts:123`).
 
+### 9a. A photo changed on one device stayed old on the others
+
+🟢 · **fixed 2026-12-29**
+
+A pulled row brought the new storage key but left the old file path in place,
+so the old photo kept showing, and a removed one could be uploaded again by the
+next edit there. `applyRow` now drops the path when the key differs, and the
+download step fetches the new file. A null key therefore means "removed", so
+saving a form with the same photo keeps its key.
+
+Memory photos never arrived on a second device at all: `uri` is NOT NULL and
+was left out of the insert, which failed the whole pull (see
+[5](#5-one-unwritable-row-poisons-every-future-pull)). They now arrive with an
+empty path until their file is downloaded.
+
 ### 18. Deleted rows leave their photos in the bucket forever
 
-🟡 · open
+🟢 · **fixed 2026-12-29**
 
-Deleting a dream, milestone or memory tombstones the row, but nothing deletes
-the storage object it pointed at. The bucket only grows, and it is billable.
+Triggers (migration 27) queue the storage key of every removed or replaced
+photo in `photo_deletions`, and the next sync deletes those files right after
+the push. Screens call `requestSync()` when a photo changes, so with a
+connection that happens within seconds; offline, the queue waits.
+
+A file the server still refers to is kept (a later edit from another device
+won). If that later edit arrives after the file is gone, `uploadRowPhotos` sees
+it missing and uploads the local copy again. Files orphaned before this fix are
+not cleaned up.
 
 ---
 

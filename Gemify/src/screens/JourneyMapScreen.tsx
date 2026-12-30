@@ -102,6 +102,7 @@ import {
 } from "@/shared/components";
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { colors } from "@/theme/colors";
+import { requestSync } from "@/sync/events";
 import { toDateKey } from "@/utils/dates";
 import {
   deleteMemoryPhotos,
@@ -1725,6 +1726,7 @@ export function GoalJourneyMapScreen() {
           });
         }
       }
+      requestSync();
       await loadJourney();
     } catch (cause) {
       console.error("Failed to save the milestone", cause);
@@ -1757,6 +1759,7 @@ export function GoalJourneyMapScreen() {
       const dbId = dbIdByDisplayId.get(modalState.milestone.id);
       if (dbId !== undefined) {
         await deleteMilestone(dbId);
+        requestSync();
         const photo = modalState.milestone.photoUri;
         if (photo) {
           await deleteMemoryPhotos([photo]);
@@ -1807,6 +1810,7 @@ export function GoalJourneyMapScreen() {
         photoFocusY: photoTransform.focusY,
         photoScale: photoTransform.scale,
       });
+      requestSync();
       if (updated) setDream(updated);
     } catch (cause) {
       console.error("Failed to save the dream", cause);
@@ -1864,6 +1868,7 @@ export function GoalJourneyMapScreen() {
     if (!dream) return;
     try {
       await deleteDream(dream.id);
+      requestSync();
       const photos = [
         dream.photoUri,
         ...dbMilestones.map((milestone) => milestone.photoUri),

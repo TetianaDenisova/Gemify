@@ -11,6 +11,8 @@
       }
     },
     "production": {
+      "environment": "production",
+      "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_PREMIUM_TEST_MODE": "false"
       }

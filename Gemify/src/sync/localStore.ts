@@ -221,22 +221,22 @@ export async function toRemoteRow(
   };
 }
 
+/** Marks sent rows as pushed, except those edited again while being sent. */
 export async function clearDirty(
   db: SQLiteDatabase,
   tableName: string,
-  uids: readonly string[],
+  sent: readonly RemoteRow[],
 ): Promise<void> {
-  if (uids.length === 0) return;
+  if (sent.length === 0) return;
 
   // Clearing the flag is sync's own bookkeeping, not an edit — muting the
   // triggers keeps it from moving the row's clock and re-dirtying it.
   await withSyncApply(db, async (txn) => {
-    for (let index = 0; index < uids.length; index += 400) {
-      const chunk = uids.slice(index, index + 400);
+    for (const row of sent) {
       await txn.runAsync(
         `UPDATE ${tableName} SET sync_dirty = 0
-         WHERE uid IN (${chunk.map(() => "?").join(", ")})`,
-        chunk,
+         WHERE uid = ? AND (updated_at IS NULL OR updated_at = ?)`,
+        [row.uid, row.client_updated_at],
       );
     }
   });
@@ -363,8 +363,8 @@ async function applyRow(
   remote: RemoteRow,
   cache: UidCache,
 ): Promise<ApplyOutcome> {
-  const existing = await txn.getFirstAsync<{ updated_at: string | null }>(
-    `SELECT updated_at FROM ${table.name} WHERE uid = ?`,
+  const existing = await txn.getFirstAsync<LocalRow>(
+    `SELECT * FROM ${table.name} WHERE uid = ?`,
     [remote.uid],
   );
 
@@ -386,7 +386,7 @@ async function applyRow(
     return existing ? "applied" : "skipped";
   }
 
-  if (existing && (existing.updated_at ?? "") >= remote.client_updated_at) {
+  if (existing && String(existing.updated_at ?? "") >= remote.client_updated_at) {
     return "skipped";
   }
 
@@ -418,6 +418,18 @@ async function applyRow(
   }
 
   if (assignments.length === 0) return "skipped";
+
+  // A different key means the photo was replaced or removed elsewhere, so the
+  // file here is out of date; dropping its uri also makes the download step
+  // fetch the new one.
+  for (const photo of table.photos ?? []) {
+    const outdated =
+      Object.hasOwn(data, photo.keyColumn) &&
+      (data[photo.keyColumn] ?? null) !== existing?.[photo.keyColumn];
+    if (existing && !outdated) continue;
+    assignments.push(photo.uriColumn);
+    values.push(photo.emptyUri);
+  }
 
   const resequenced = await resolveSequenceClash(
     txn,

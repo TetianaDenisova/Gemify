@@ -1,5 +1,6 @@
 /**
- * A one-line notice that a sync brought new data in.
+ * One-line notices around sync: that one brought new data in, and that a
+ * screen would like one to run soon.
  *
  * Screens load through focus-refreshing hooks, which is enough while the user
  * is moving around the app — but a sync that lands on the screen already open
@@ -13,6 +14,25 @@
 type Listener = () => void;
 
 const listeners = new Set<Listener>();
+const requestListeners = new Set<Listener>();
+
+/** Returns the unsubscribe function. */
+export function subscribeToSyncRequest(listener: Listener): () => void {
+  requestListeners.add(listener);
+  return () => {
+    requestListeners.delete(listener);
+  };
+}
+
+/**
+ * Asks for a sync now instead of at the next automatic one. Screens call it
+ * after saving or deleting something with photos. Does nothing signed out.
+ */
+export function requestSync(): void {
+  for (const listener of [...requestListeners]) {
+    listener();
+  }
+}
 
 /** Returns the unsubscribe function. */
 export function subscribeToSyncApplied(listener: Listener): () => void {

@@ -61,6 +61,7 @@ import {
   shadowStyle,
   spacing,
 } from "@/theme/theme";
+import { requestSync } from "@/sync/events";
 import { toDateKey, todayKey } from "@/utils/dates";
 import { deleteMemoryPhotos, persistMemoryPhoto } from "@/utils/memoryPhotos";
 
@@ -500,6 +501,7 @@ export default function MemoriesScreen() {
           photoUris: persisted,
         });
       }
+      requestSync();
       await refresh();
       closeForm();
     } catch (cause) {
@@ -517,6 +519,7 @@ export default function MemoriesScreen() {
     }
     try {
       await deleteTimelineMoment(Number(detailMoment.key));
+      requestSync();
       await deleteMemoryPhotos(detailMoment.photoUris);
       await refresh();
     } catch (cause) {

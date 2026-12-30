@@ -728,6 +728,35 @@ export const migrations: Migration[] = [
       await db.execAsync(syncUpdateTriggerV18(misses.name));
     },
   },
+  {
+    // Cloud photo files to delete at the next sync. Filled by triggers, so
+    // every way a photo can go away (removed, replaced, its row deleted
+    // directly or by cascade) is covered without repositories knowing.
+    toVersion: 27,
+    up: async (db) => {
+      await db.execAsync("CREATE TABLE photo_deletions (key TEXT PRIMARY KEY);");
+      for (const name of ["dreams", "milestones", "timeline_moment_photos"]) {
+        await db.execAsync(`
+          CREATE TRIGGER trg_${name}_photo_replaced
+          AFTER UPDATE OF photo_remote_key ON ${name}
+          WHEN OLD.photo_remote_key IS NOT NULL
+            AND NEW.photo_remote_key IS NOT OLD.photo_remote_key
+          BEGIN
+            INSERT OR IGNORE INTO photo_deletions (key)
+              VALUES (OLD.photo_remote_key);
+          END;
+
+          CREATE TRIGGER trg_${name}_photo_deleted
+          AFTER DELETE ON ${name}
+          WHEN OLD.photo_remote_key IS NOT NULL
+          BEGIN
+            INSERT OR IGNORE INTO photo_deletions (key)
+              VALUES (OLD.photo_remote_key);
+          END;
+        `);
+      }
+    },
+  },
 ];
 
 /** Global reference seeds: routine time blocks and the feeling-state catalog. */

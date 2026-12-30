@@ -21,7 +21,11 @@ import {
   type RemoteRow,
 } from "./localStore";
 import { notifySyncApplied } from "./events";
-import { downloadMissingPhotos, uploadRowPhotos } from "./photos";
+import {
+  downloadMissingPhotos,
+  removeDeletedPhotos,
+  uploadRowPhotos,
+} from "./photos";
 import { getSupabase } from "./supabase";
 import { SYNC_TABLES, SYNC_TABLES_BY_NAME } from "./tables";
 
@@ -84,6 +88,15 @@ export function runSync(): Promise<SyncResult> {
   return inFlight;
 }
 
+/**
+ * Syncs an edit made just now. A run already under way may have read the
+ * database before the edit, so joining it is not enough.
+ */
+export async function runSyncAfterChange(): Promise<SyncResult> {
+  await inFlight?.catch(() => undefined);
+  return runSync();
+}
+
 async function syncOnce(): Promise<SyncResult> {
   await requirePremium("Upgrade to Premium to sync across devices.");
   const supabase = getSupabase();
@@ -99,6 +112,12 @@ async function syncOnce(): Promise<SyncResult> {
   await adoptAccount(db, userId);
 
   const pushed = await pushChanges(db, supabase, userId);
+  try {
+    await removeDeletedPhotos(db, userId);
+  } catch (cause) {
+    // The keys stay queued for the next sync; the rows matter more.
+    console.warn("Could not delete removed photos from the cloud", cause);
+  }
   const stats = await pullChanges(db, supabase, userId);
   const downloaded = await downloadMissingPhotos(db);
 
@@ -159,7 +178,7 @@ async function pushChanges(
     for (const row of rows) {
       // Uploading first means the storage key is already on the row when it
       // is serialised, so a photo and its row travel together.
-      await uploadRowPhotos(db, table, row, userId);
+      if (!(await uploadRowPhotos(db, table, row, userId))) continue;
       const remote = await toRemoteRow(db, table, row, cache);
       if (remote) payload.push(remote);
     }
@@ -167,11 +186,7 @@ async function pushChanges(
     for (let index = 0; index < payload.length; index += PAGE_SIZE) {
       const chunk = payload.slice(index, index + PAGE_SIZE);
       await upsertRows(supabase, chunk, userId);
-      await clearDirty(
-        db,
-        table.name,
-        chunk.map((row) => row.uid),
-      );
+      await clearDirty(db, table.name, chunk);
       pushed += chunk.length;
     }
   }

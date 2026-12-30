@@ -48,13 +48,16 @@ function fixture({ testMode = false, platform = "ios" } = {}) {
     restorePremium: async () => { counters.restore++; if (failure) throw failure; },
     managePremium: async () => { counters.manage++; },
   };
+  const config = load("src/subscription/config.ts", {
+    "react-native": { Platform: { OS: platform } },
+  }, { process: { env: { EXPO_PUBLIC_PREMIUM_TEST_MODE: String(testMode) } } });
   const store = load("src/subscription/store.ts", {
     "react-native": { Platform: { OS: platform }, AppState: { addEventListener: (_event, listener) => {
       foreground = listener;
       return { remove() {} };
     } } },
     "./billing": billing,
-    "./config": { PREMIUM_TEST_MODE: testMode },
+    "./config": config,
   }, { setTimeout: (action) => { timers.push(action); return timers.length; }, clearTimeout() {} });
   const entitlements = load("src/subscription/entitlements.ts", { "./store": store });
   return {
@@ -157,13 +160,36 @@ test("a product lookup failure does not hide a valid existing subscription", asy
   assert.equal(f.store.getSubscriptionState().error, "Product unavailable");
 });
 
-test("web production stays Basic and never initializes native billing", async () => {
-  const f = fixture({ platform: "web" });
-  await f.store.initializeSubscription();
-  assert.equal(f.store.getSubscriptionState().ready, true);
+test("iPhone starts on Basic until Apple confirms a subscription", async () => {
+  const f = fixture({ platform: "ios" });
   assert.equal(f.store.getSubscriptionState().premium, false);
-  assert.equal(f.counters.connect, 0);
+  await f.store.initializeSubscription();
+  assert.equal(f.counters.connect, 1);
+  assert.equal(f.store.getSubscriptionState().source, "basic");
+  await assert.rejects(f.entitlements.requirePremium(), /Upgrade to Premium/);
 });
+
+for (const platform of ["android", "web"]) {
+  test(`${platform} includes Premium for free and never touches billing`, async () => {
+    const f = fixture({ platform });
+    await f.store.initializeSubscription();
+    await f.entitlements.requirePremium();
+    await f.entitlements.requireCreationAllowance("dream", 20);
+    await f.store.upgradeSubscription();
+    await f.store.restoreSubscription();
+    await f.store.manageSubscription();
+    assert.equal(f.store.getSubscriptionState().ready, true);
+    assert.equal(f.store.getSubscriptionState().source, "included");
+    assert.deepEqual(f.counters, { connect: 0, buy: 0, restore: 0, manage: 0 });
+  });
+
+  test(`${platform} test mode can still preview Basic`, async () => {
+    const f = fixture({ platform, testMode: true });
+    assert.equal(f.store.getSubscriptionState().source, "test");
+    f.store.setTestPremium(false);
+    await assert.rejects(f.entitlements.requirePremium(), /Upgrade to Premium/);
+  });
+}
 
 test("iOS billing filters inactive, expired and unrelated subscriptions", async () => {
   const native = load("src/subscription/billing.ios.ts", {
@@ -209,7 +235,10 @@ function repositories(testMode) {
   };
   const dreams = load("src/db/dreamsRepository.ts", dependencies);
   const habits = load("src/db/habitsRepository.ts", dependencies);
-  const quests = load("src/db/questsRepository.ts", { "./database": dependencies["./database"] });
+  const quests = load("src/db/questsRepository.ts", {
+    "./database": dependencies["./database"],
+    "@/utils/dates": load("src/utils/dates.ts", {}),
+  });
   return { ...f, database, dreams, habits, quests };
 }
 
@@ -311,6 +340,10 @@ test("dream archive hides related quests and habits across boards and restores t
         is_done INTEGER, created_at TEXT, scheduled_date TEXT, scheduled_time TEXT,
         is_planned INTEGER, completed_at TEXT
       );
+      CREATE TABLE quest_misses (
+        id INTEGER PRIMARY KEY, quest_id INTEGER NOT NULL, date TEXT NOT NULL,
+        UNIQUE (quest_id, date)
+      );
     `);
     const dream = await f.dreams.createDream({ title: "Archive me" });
     const other = await f.dreams.createDream({ title: "Keep visible" });
@@ -365,6 +398,10 @@ test("dream archive hides related quests and habits across boards and restores t
     // Background overdue cleanup must leave archived schedules untouched.
     await f.dreams.updateDream(dream.id, { isArchived: true });
     assert.equal(await f.quests.rolloverOverdueQuests("2026-10-15"), 1);
+    assert.deepEqual(
+      Array.from(await f.quests.getQuestMisses("2026-10-01", "2026-10-31"), (miss) => [miss.questId, miss.date]),
+      [[5, "2026-10-14"]],
+    );
     assert.deepEqual(f.database.prepare("SELECT * FROM quests WHERE milestone_id = 1 ORDER BY id").all(), questSnapshot.slice(0, 4));
     await f.dreams.updateDream(dream.id, { isArchived: false });
     assert.deepEqual(ids(await f.quests.getOverdueQuests("2026-10-15")), [1]);

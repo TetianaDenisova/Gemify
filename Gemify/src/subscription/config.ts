@@ -1,11 +1,14 @@
-/**
- * Everyone gets Premium for free while paid plans are switched off: no limits,
- * no Apple billing. Flip to `false` to bring subscriptions back.
- */
-export const PREMIUM_FOR_ALL = true;
+import { Platform } from "react-native";
 
+/** Free Premium with a switch to preview Basic, on any platform. */
 export const PREMIUM_TEST_MODE =
-  !PREMIUM_FOR_ALL && process.env.EXPO_PUBLIC_PREMIUM_TEST_MODE === "true";
+  process.env.EXPO_PUBLIC_PREMIUM_TEST_MODE === "true";
+
+/**
+ * Premium is sold only through Apple. Where it cannot be bought (Android and
+ * web) everyone has it for free, instead of limits with no way past them.
+ */
+export const PREMIUM_FOR_ALL = Platform.OS !== "ios" && !PREMIUM_TEST_MODE;
 
 export const PREMIUM_PRODUCT_ID =
   process.env.EXPO_PUBLIC_APPLE_PREMIUM_PRODUCT_ID || "com.gemify.app.premium.monthly";

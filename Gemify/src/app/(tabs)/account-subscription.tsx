@@ -139,7 +139,9 @@ export default function AccountSubscriptionScreen() {
     void runAction(subscription.manage);
   }
 
-  const premiumAmount = subscription.price ?? PREMIUM_MONTHLY_PRICE;
+  // Android and web: Premium comes free, so there is no price and no billing.
+  const included = subscription.source === "included";
+  const premiumAmount = included ? "Free" : subscription.price ?? PREMIUM_MONTHLY_PRICE;
   const renewal = subscription.expiresAt
     ? `${subscription.willRenew === false ? "Available until" : subscription.willRenew ? "Renews" : "Next billing date"} ${new Date(subscription.expiresAt).toLocaleDateString()}`
     : null;
@@ -242,7 +244,7 @@ export default function AccountSubscriptionScreen() {
                   <View style={styles.premiumPriceRow}>
                     <AppText style={styles.premiumPriceAmount} numberOfLines={1}
                       adjustsFontSizeToFit minimumFontScale={0.75}>{premiumAmount}</AppText>
-                    <AppText style={styles.premiumPriceCadence}>/month</AppText>
+                    {!included && <AppText style={styles.premiumPriceCadence}>/month</AppText>}
                   </View>
                   {subscription.premium ? (
                     <View style={styles.currentBadge}>
@@ -263,7 +265,7 @@ export default function AccountSubscriptionScreen() {
                   </View>
                 ))}
               </View>
-              <View style={styles.planActions}>
+              {!included && <View style={styles.planActions}>
                 {!subscription.premium ? (
                   <Pressable accessibilityRole="button"
                     accessibilityLabel="Upgrade to Premium"
@@ -280,7 +282,7 @@ export default function AccountSubscriptionScreen() {
                   <AppButton label="Manage subscription" variant="secondary" icon={<ArrowRightIcon size={20} />}
                     disabled={busy} onPress={handleManage} style={styles.manageButton} />
                 )}
-              </View>
+              </View>}
             </View>
           </View>
         </View>
@@ -302,8 +304,8 @@ export default function AccountSubscriptionScreen() {
               Monthly subscription. Automatically renews unless canceled in your Apple account settings.
             </AppText>}
             <View style={styles.legalLinks}>
-              {TERMS_URL && <Pressable accessibilityRole="link" onPress={() => void runAction(async () => { await Linking.openURL(TERMS_URL); })}><AppText variant="caption" color={colors.primary}>Terms of Use</AppText></Pressable>}
-              {PRIVACY_URL && <Pressable accessibilityRole="link" onPress={() => void runAction(async () => { await Linking.openURL(PRIVACY_URL); })}><AppText variant="caption" color={colors.primary}>Privacy Policy</AppText></Pressable>}
+              {!!TERMS_URL && <Pressable accessibilityRole="link" onPress={() => void runAction(async () => { await Linking.openURL(TERMS_URL); })}><AppText variant="caption" color={colors.primary}>Terms of Use</AppText></Pressable>}
+              {!!PRIVACY_URL && <Pressable accessibilityRole="link" onPress={() => void runAction(async () => { await Linking.openURL(PRIVACY_URL); })}><AppText variant="caption" color={colors.primary}>Privacy Policy</AppText></Pressable>}
             </View>
           </View>
         )}
@@ -349,6 +351,13 @@ export default function AccountSubscriptionScreen() {
               onPress={() => setImportOpen(true)} />
           </View>
         </View>
+
+        {(!!TERMS_URL || !!PRIVACY_URL) && (
+          <View style={styles.legalLinks}>
+            {!!TERMS_URL && <Pressable accessibilityRole="link" onPress={() => void runAction(async () => { await Linking.openURL(TERMS_URL); })}><AppText variant="caption" color={colors.primary}>Terms of Use</AppText></Pressable>}
+            {!!PRIVACY_URL && <Pressable accessibilityRole="link" onPress={() => void runAction(async () => { await Linking.openURL(PRIVACY_URL); })}><AppText variant="caption" color={colors.primary}>Privacy Policy</AppText></Pressable>}
+          </View>
+        )}
         </>
         ) : null}
 

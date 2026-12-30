@@ -383,8 +383,13 @@ export async function updateDream(
     params.push(patch.visionStatement?.trim() || null);
   }
   if (patch.photoUri !== undefined) {
-    assignments.push("photo_uri = ?", "photo_remote_key = NULL");
-    params.push(patch.photoUri);
+    // Edit forms save the photo even when it is unchanged. Only a different
+    // one may drop the key: other devices read that as the photo being gone.
+    assignments.push(
+      "photo_remote_key = CASE WHEN photo_uri IS ? THEN photo_remote_key END",
+      "photo_uri = ?",
+    );
+    params.push(patch.photoUri, patch.photoUri);
   }
   if (patch.photoFocusX !== undefined) {
     assignments.push("photo_focus_x = ?");

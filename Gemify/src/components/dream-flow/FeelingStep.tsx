@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FEELING_STATES } from "@/data/feelingStates";
 import { createDream } from "@/db";
 import { PremiumRequiredError } from "@/subscription/entitlements";
+import { requestSync } from "@/sync/events";
 import { persistMemoryPhoto } from "@/utils/memoryPhotos";
 import { AppInput, AppText, Chip, ScreenScaffold } from "@/shared/components";
 import { useLayoutSize } from "@/hooks/useLayoutSize";
@@ -64,6 +65,7 @@ export function FeelingStep({
         photoUri: storedPhoto,
         feelingStates: selected,
       });
+      if (storedPhoto) requestSync();
       if (router.canDismiss()) router.dismissAll();
       router.push({
         pathname: "/journey-map",

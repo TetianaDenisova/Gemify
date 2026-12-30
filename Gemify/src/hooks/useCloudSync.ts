@@ -8,6 +8,8 @@ import {
   getSupabase,
   isSyncConfigured,
   runSync,
+  runSyncAfterChange,
+  subscribeToSyncRequest,
   type SyncResult,
 } from "@/sync";
 
@@ -120,6 +122,8 @@ const ON_RESUME_GAP_MS = 60_000;
 const ON_LEAVE_GAP_MS = 10_000;
 /** Cadence while the app simply stays open. */
 const WHILE_OPEN_MS = 5 * 60_000;
+/** Lets quick successive edits share one sync. */
+const AFTER_CHANGE_MS = 1_000;
 
 let lastAutoSyncAt = 0;
 
@@ -138,7 +142,7 @@ function autoSync(minGapMs: number): void {
 
 /**
  * Keeps the device in step on its own: on open, every few minutes while the
- * app stays up, and on the way out.
+ * app stays up, on the way out, and right after a photo is added or removed.
  *
  * The sync on leaving is best-effort — the OS can suspend the app before the
  * request lands — so it is a bonus, not the guarantee. The one on open is
@@ -158,8 +162,22 @@ export function useAutoSync(): void {
       else if (state === "background") autoSync(ON_LEAVE_GAP_MS);
     });
 
+    let requested: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribeToSyncRequest(() => {
+      clearTimeout(requested);
+      requested = setTimeout(() => {
+        getCurrentSession()
+          .then((session) => (session ? runSyncAfterChange() : null))
+          .catch(() => {
+            // Offline: the change stays queued for the next automatic sync.
+          });
+      }, AFTER_CHANGE_MS);
+    });
+
     return () => {
       clearInterval(timer);
+      clearTimeout(requested);
+      unsubscribe();
       subscription.remove();
     };
   }, []);
