@@ -13,7 +13,7 @@ async function clearDeviceData() {
     for (const table of [...SYNC_TABLES].reverse()) {
       await db.runAsync(`DELETE FROM "${table.name}"`);
     }
-    await db.execAsync("DELETE FROM items; DELETE FROM settings; DELETE FROM forecast_cache; DELETE FROM sync_tombstones; DELETE FROM photo_deletions; DELETE FROM sync_parked; DELETE FROM sync_state;");
+    await db.execAsync("DELETE FROM settings; DELETE FROM forecast_cache; DELETE FROM sync_tombstones; DELETE FROM photo_deletions; DELETE FROM sync_parked; DELETE FROM sync_state;");
     for (const label of FEELING_STATE_LABELS) {
       await db.runAsync("INSERT INTO feeling_states (label) VALUES (?)", [label]);
     }
