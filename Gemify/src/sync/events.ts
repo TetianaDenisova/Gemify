@@ -15,6 +15,7 @@ type Listener = () => void;
 
 const listeners = new Set<Listener>();
 const requestListeners = new Set<Listener>();
+const settledListeners = new Set<Listener>();
 
 /** Returns the unsubscribe function. */
 export function subscribeToSyncRequest(listener: Listener): () => void {
@@ -44,6 +45,20 @@ export function subscribeToSyncApplied(listener: Listener): () => void {
 
 export function notifySyncApplied(): void {
   for (const listener of [...listeners]) {
+    listener();
+  }
+}
+
+/** Fires after every sync attempt, failed ones too. Returns unsubscribe. */
+export function subscribeToSyncSettled(listener: Listener): () => void {
+  settledListeners.add(listener);
+  return () => {
+    settledListeners.delete(listener);
+  };
+}
+
+export function notifySyncSettled(): void {
+  for (const listener of [...settledListeners]) {
     listener();
   }
 }

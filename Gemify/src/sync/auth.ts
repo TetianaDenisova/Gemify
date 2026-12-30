@@ -1,5 +1,6 @@
 import type { Session } from "@supabase/supabase-js";
 
+import { forgetAccountInUse } from "./health";
 import { getSupabase } from "./supabase";
 
 /**
@@ -41,6 +42,7 @@ export async function confirmSignInCode(
 export async function signOut(): Promise<void> {
   const { error } = await getSupabase().auth.signOut();
   if (error) throw error;
+  await forgetAccountInUse();
 }
 
 export async function getCurrentSession(): Promise<Session | null> {

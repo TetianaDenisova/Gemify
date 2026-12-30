@@ -7,6 +7,7 @@ import { StyleSheet, View } from "react-native";
 import { DayActionCard, DayActionList } from "@/components/DayActionCard";
 import { HabitActionRow } from "@/components/HabitActionRow";
 import { QuestActionRow } from "@/components/QuestActionRow";
+import { SyncProblemCard } from "@/components/SyncProblemCard";
 import { DayCompleteCard, GoalCard, HomeHeader } from "@/components/home";
 import { HomeSectionHeader } from "@/components/home/HomeSectionHeader";
 import { BlockIconArt } from "@/components/TimeBlockTabs";
@@ -19,6 +20,7 @@ import { currentBlockKey, useDayQuestBlocks } from "@/hooks/useDayQuestBlocks";
 import { useDreamSummaries } from "@/hooks/useDreamSummaries";
 import { useHomePreferences } from "@/hooks/useHomePreferences";
 import { useSubscription } from "@/hooks/useSubscription";
+import { useSyncProblem } from "@/hooks/useSyncProblem";
 import { useHabitWeek } from "@/hooks/useHabitWeek";
 import {
   AppButton,
@@ -148,6 +150,7 @@ export default function HomeScreen() {
   const homePreferences = useHomePreferences();
   const { dreams, loading, refresh: refreshDreams } = useDreamSummaries();
   const subscription = useSubscription();
+  const syncProblem = useSyncProblem();
   const addGoalLocked = !subscription.premium && dreams.length > 0;
   const { blocks, completedQuests, toggleQuest, totalQuests } =
     useDayQuestBlocks(today);
@@ -348,6 +351,13 @@ export default function HomeScreen() {
   return (
     <ScreenScaffold contentStyle={styles.screenContent} style={styles.screen} tabClearance topInset>
       <HomeHeader greeting={greetingForNow(new Date())} />
+
+      {syncProblem && subscription.premium ? (
+        <SyncProblemCard
+          onPress={() => router.push("/cloud-sync")}
+          problem={syncProblem}
+        />
+      ) : null}
 
       <HomeSectionHeader
         action={{

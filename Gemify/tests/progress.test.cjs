@@ -47,6 +47,7 @@ test("general quests include both active dreams and exclude archived or complete
       "./database": { getDatabase: async () => ({
         getAllAsync: async (sql, params = []) => sqlite.prepare(sql).all(...params),
       }) },
+      "@/utils/dates": load("src/utils/dates.ts", {}),
     });
     const quests = await repository.getQuestsForActiveDreams();
     assert.deepEqual(Array.from(quests, (quest) => quest.id), [1, 2]);
@@ -80,6 +81,7 @@ function fixture() {
     ],
     habits: [{ id: 1, dreamId: 2 }, { id: 2, dreamId: 3 }],
     completions: [{ date: "2026-10-06", status: "done" }],
+    misses: [],
     dreamLoads: [],
   };
   const hooks = load("src/hooks/useProgressContent.ts", {
@@ -96,6 +98,7 @@ function fixture() {
     "@/db": {
       getDreams: async () => data.dreams,
       getQuestsForActiveDreams: async () => data.quests,
+      getQuestMisses: async (start, end) => data.misses.filter((miss) => miss.date >= start && miss.date <= end),
       getHabits: async () => data.habits,
       getHabitScheduleDays: async (id) => {
         assert.equal(id, 1, "Habits of inactive dreams must be excluded");
@@ -118,7 +121,11 @@ function fixture() {
     "@/domain/forecast": forecast,
     "@/hooks/useRefreshOnSync": { useRefreshOnSync: (callback) => { onSync = callback; } },
     "@/utils/dates": dates,
-  }, { Date: FixedDate });
+  }, {
+    Date: FixedDate,
+    // The hook logs loading errors and carries on; here they must fail the test.
+    console: { ...console, error: (_message, cause) => { throw cause; } },
+  });
   return {
     data,
     render: (goalKey) => {
@@ -146,6 +153,20 @@ test("Progress combines quests and habits, caps totals at today, and retains all
   }
   assert.deepEqual(Array.from(ranges[0].points, (point) => point.percent), [100, 100, 0, 0, 0, 0, 0]);
   assert.deepEqual(app.data.dreamLoads, []);
+});
+
+test("a missed day stays counted after its quest moves, and days ahead are marked", async () => {
+  const app = fixture();
+  app.data.misses = [
+    { questId: 3, date: "2026-10-07" }, // moved to the 9th
+    { questId: 2, date: "2026-10-07" }, // back on its day: already counted there
+    { questId: 99, date: "2026-10-07" }, // not a quest of an active dream
+  ];
+  await app.render().refresh();
+  const week = app.render().content.fulfillmentTabs[0].ranges[0];
+  assert.equal(week.summary.caption, "2 of 5 activities completed");
+  assert.equal(week.summary.percent, 40);
+  assert.deepEqual(Array.from(week.points, (point) => point.future), [false, false, false, false, true, true, true]);
 });
 
 test("focus and sync refresh general stats, including habit-only and empty states", async () => {

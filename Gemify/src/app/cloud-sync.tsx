@@ -4,7 +4,9 @@ import { useSubscription } from "@/hooks/useSubscription";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { SyncProblemCard } from "@/components/SyncProblemCard";
 import { useCloudSync } from "@/hooks/useCloudSync";
+import { useSyncProblem } from "@/hooks/useSyncProblem";
 import {
   AppButton,
   AppInput,
@@ -43,6 +45,7 @@ function syncSummary(result: SyncResult): string {
       `${result.downloaded} ${result.downloaded === 1 ? "photo" : "photos"} downloaded`,
     );
   }
+  if (result.failed > 0) parts.push(`${result.failed} not saved here`);
   if (parts.length === 0) return "Already up to date.";
 
   const summary = parts.join(", ");
@@ -200,6 +203,7 @@ function SignedIn({
 }) {
   const { lastResult } = sync;
   const subscription = useSubscription();
+  const problem = useSyncProblem();
   const router = useRouter();
 
   return (
@@ -216,6 +220,8 @@ function SignedIn({
         </AppText>
       </Card>
 
+      {problem ? <SyncProblemCard problem={problem} /> : null}
+
       <AppButton
         disabled={sync.busy || busy}
         label={sync.busy ? "Syncing…" : "Sync now"}
@@ -229,9 +235,9 @@ function SignedIn({
         <AppText variant="helper">{syncSummary(lastResult)}</AppText>
       ) : null}
 
-      {sync.error ? (
+      {(sync.error ?? problem?.message) ? (
         <AppText color={colors.danger} variant="helper">
-          {sync.error}
+          {sync.error ?? problem?.message}
         </AppText>
       ) : null}
 

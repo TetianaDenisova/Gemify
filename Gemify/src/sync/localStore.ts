@@ -306,7 +306,14 @@ export async function markEverythingDirty(db: SQLiteDatabase): Promise<void> {
 // Writing remote changes (pull side)
 // ---------------------------------------------------------------------------
 
-export type ApplyStats = { applied: number; orphaned: number; skipped: number };
+export type ApplyStats = {
+  applied: number;
+  /** Refused by the database; parked and tried again on the next sync. */
+  failed: number;
+  /** Parked until their parent arrives. */
+  orphaned: number;
+  skipped: number;
+};
 
 type ApplyOutcome = "applied" | "orphaned" | "skipped";
 
@@ -316,18 +323,26 @@ type ApplyOutcome = "applied" | "orphaned" | "skipped";
  *
  * A row wins over the local copy only when the authoring device stamped it
  * later — the same last-write-wins rule the server applies, so both sides
- * settle on the same value. Rows whose parent is gone (deleted on the other
- * device) are dropped.
+ * settle on the same value.
+ *
+ * Each row gets its own savepoint: one the database refuses is parked with
+ * its error, and the rest still go in. Rows whose parent is missing are
+ * parked too, since the parent may come in a later pull. Parked rows are
+ * retried here every time, unless a newer copy of the same row was pulled.
  */
 export async function applyPulledRows(
   db: SQLiteDatabase,
   rows: readonly RemoteRow[],
 ): Promise<ApplyStats> {
-  const stats: ApplyStats = { applied: 0, orphaned: 0, skipped: 0 };
-  if (rows.length === 0) return stats;
+  const stats: ApplyStats = { applied: 0, failed: 0, orphaned: 0, skipped: 0 };
+  const parked = await readParkedRows(db);
+  if (rows.length === 0 && parked.size === 0) return stats;
+
+  const pending = new Map(parked);
+  for (const row of rows) pending.set(parkedKey(row), row);
 
   const byTable = new Map<string, RemoteRow[]>();
-  for (const row of rows) {
+  for (const row of pending.values()) {
     const bucket = byTable.get(row.table_name);
     if (bucket) bucket.push(row);
     else byTable.set(row.table_name, [row]);
@@ -337,24 +352,108 @@ export async function applyPulledRows(
     const cache = createUidCache();
     const orphans: { row: RemoteRow; table: SyncTableSpec }[] = [];
 
+    const settle = async (row: RemoteRow, result: RowResult) => {
+      stats[result.outcome] += 1;
+      if (result.outcome === "failed" || result.outcome === "orphaned") {
+        await parkRow(txn, row, result.error);
+      } else if (parked.has(parkedKey(row))) {
+        await unparkRow(txn, row);
+      }
+    };
+
     for (const table of SYNC_TABLES) {
       for (const row of byTable.get(table.name) ?? []) {
-        const outcome = await applyRow(txn, table, row, cache);
-        if (outcome === "orphaned") orphans.push({ row, table });
-        else stats[outcome] += 1;
+        const result = await tryRow(txn, table, row, cache);
+        if (result.outcome === "orphaned") orphans.push({ row, table });
+        else await settle(row, result);
       }
     }
 
     // One retry: a parent may have been created by an earlier row in the same
     // batch after the cache recorded it as missing. Anything still orphaned
-    // has genuinely lost its parent, and goes no further.
+    // waits for a later sync.
     for (const { row, table } of orphans) {
       cache.clear();
-      stats[await applyRow(txn, table, row, cache)] += 1;
+      await settle(row, await tryRow(txn, table, row, cache));
     }
   });
 
   return stats;
+}
+
+type RowResult = {
+  error: string | null;
+  outcome: ApplyOutcome | "failed";
+};
+
+/** Applies one row, undoing only that row if the database refuses it. */
+async function tryRow(
+  txn: SQLiteDatabase,
+  table: SyncTableSpec,
+  row: RemoteRow,
+  cache: UidCache,
+): Promise<RowResult> {
+  await txn.execAsync("SAVEPOINT pulled_row");
+  try {
+    const outcome = await applyRow(txn, table, row, cache);
+    await txn.execAsync("RELEASE pulled_row");
+    return { error: null, outcome };
+  } catch (cause) {
+    // When the whole transaction is broken (disk full), this throws as well
+    // and the pull stops with its cursor unmoved.
+    await txn.execAsync("ROLLBACK TO pulled_row; RELEASE pulled_row;");
+    console.warn(`Could not save a synced row in ${table.name}`, cause);
+    return {
+      error: cause instanceof Error ? cause.message : String(cause),
+      outcome: "failed",
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Parked rows
+// ---------------------------------------------------------------------------
+
+function parkedKey(row: RemoteRow): string {
+  return `${row.table_name}/${row.uid}`;
+}
+
+async function readParkedRows(
+  db: SQLiteDatabase,
+): Promise<Map<string, RemoteRow>> {
+  const stored = await db.getAllAsync<{ payload: string }>(
+    "SELECT payload FROM sync_parked",
+  );
+  return new Map(
+    stored.map(({ payload }) => {
+      const row = JSON.parse(payload) as RemoteRow;
+      return [parkedKey(row), row];
+    }),
+  );
+}
+
+async function parkRow(
+  txn: SQLiteDatabase,
+  row: RemoteRow,
+  error: string | null,
+): Promise<void> {
+  await txn.runAsync(
+    `INSERT OR REPLACE INTO sync_parked (table_name, uid, payload, error)
+     VALUES (?, ?, ?, ?)`,
+    [row.table_name, row.uid, JSON.stringify(row), error],
+  );
+}
+
+async function unparkRow(txn: SQLiteDatabase, row: RemoteRow): Promise<void> {
+  await txn.runAsync(
+    "DELETE FROM sync_parked WHERE table_name = ? AND uid = ?",
+    [row.table_name, row.uid],
+  );
+}
+
+/** Parked rows belong to the account they were pulled from. */
+export async function clearParkedRows(db: SQLiteDatabase): Promise<void> {
+  await db.runAsync("DELETE FROM sync_parked");
 }
 
 async function applyRow(

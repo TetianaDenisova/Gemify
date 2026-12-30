@@ -3,10 +3,12 @@ import { useCallback, useEffect, useState } from "react";
 import { AppState } from "react-native";
 
 import {
+  describeSyncError,
   getCurrentSession,
   getLastSyncedAt,
   getSupabase,
   isSyncConfigured,
+  recordMissingSession,
   runSync,
   runSyncAfterChange,
   subscribeToSyncRequest,
@@ -32,10 +34,6 @@ export type CloudSync = {
   signedIn: boolean;
   sync: () => Promise<void>;
 };
-
-function describe(cause: unknown): string {
-  return cause instanceof Error ? cause.message : "Sync failed.";
-}
 
 export function useCloudSync(): CloudSync {
   const configured = isSyncConfigured();
@@ -93,7 +91,7 @@ export function useCloudSync(): CloudSync {
     try {
       setLastResult(await runSync());
     } catch (cause) {
-      setError(describe(cause));
+      setError(describeSyncError(cause));
     } finally {
       setBusy(false);
     }
@@ -134,9 +132,12 @@ function autoSync(minGapMs: number): void {
   lastAutoSyncAt = now;
 
   getCurrentSession()
-    .then((session) => (session ? runSync() : null))
+    .then(async (session) => {
+      if (session) await runSync();
+      else await recordMissingSession();
+    })
     .catch(() => {
-      // Offline, or signed out. The sync screen reports failures that matter.
+      // The engine recorded it; Home and the sync screen show it if it lasts.
     });
 }
 

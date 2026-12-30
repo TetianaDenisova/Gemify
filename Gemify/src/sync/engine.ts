@@ -8,6 +8,7 @@ import { PAGE_SIZE, SYNC_TABLE } from "./config";
 import {
   applyPulledRows,
   clearDirty,
+  clearParkedRows,
   clearTombstones,
   createUidCache,
   getSyncValue,
@@ -20,7 +21,12 @@ import {
   type ApplyStats,
   type RemoteRow,
 } from "./localStore";
-import { notifySyncApplied } from "./events";
+import { notifySyncApplied, notifySyncSettled } from "./events";
+import {
+  markAccountInUse,
+  recordSyncFailure,
+  recordSyncSuccess,
+} from "./health";
 import {
   downloadMissingPhotos,
   removeDeletedPhotos,
@@ -43,6 +49,8 @@ import { SYNC_TABLES, SYNC_TABLES_BY_NAME } from "./tables";
 export type SyncResult = {
   /** Photo files fetched from storage. */
   downloaded: number;
+  /** Rows this device could not save. They are kept and tried again. */
+  failed: number;
   /** Rows from other devices written locally. */
   pulled: number;
   /** Local rows (and deletions) sent to the server. */
@@ -81,7 +89,7 @@ export async function withSyncPaused<T>(task: () => Promise<T>): Promise<T> {
 export function runSync(): Promise<SyncResult> {
   if (syncPaused) return Promise.reject(new Error("Sync is paused while deleting your account."));
   if (!inFlight) {
-    inFlight = syncOnce().finally(() => {
+    inFlight = syncAndRecord().finally(() => {
       inFlight = null;
     });
   }
@@ -97,6 +105,20 @@ export async function runSyncAfterChange(): Promise<SyncResult> {
   return runSync();
 }
 
+/** Keeps the outcome, so a failing automatic sync does not go unnoticed. */
+async function syncAndRecord(): Promise<SyncResult> {
+  try {
+    const result = await syncOnce();
+    await recordSyncSuccess();
+    return result;
+  } catch (cause) {
+    await recordSyncFailure(cause);
+    throw cause;
+  } finally {
+    notifySyncSettled();
+  }
+}
+
 async function syncOnce(): Promise<SyncResult> {
   await requirePremium("Upgrade to Premium to sync across devices.");
   const supabase = getSupabase();
@@ -109,6 +131,7 @@ async function syncOnce(): Promise<SyncResult> {
   }
 
   const db = await getDatabase();
+  await markAccountInUse(db);
   await adoptAccount(db, userId);
 
   const pushed = await pushChanges(db, supabase, userId);
@@ -126,6 +149,7 @@ async function syncOnce(): Promise<SyncResult> {
 
   return {
     downloaded,
+    failed: stats.failed,
     orphaned: stats.orphaned,
     pulled: stats.applied,
     pushed,
@@ -153,6 +177,7 @@ async function adoptAccount(
 
   if (previous !== null) {
     await markEverythingDirty(db);
+    await clearParkedRows(db);
     await setSyncValue(db, CURSOR_KEY, null);
   }
   await setSyncValue(db, ACCOUNT_KEY, userId);

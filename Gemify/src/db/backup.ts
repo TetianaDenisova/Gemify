@@ -316,6 +316,11 @@ const backupUpgrades: BackupUpgrade[] = [
     toVersion: 27,
     up: () => {},
   },
+  {
+    // v28 parks pulled rows that could not be saved; also device state.
+    toVersion: 28,
+    up: () => {},
+  },
 ];
 
 // ---------------------------------------------------------------------------

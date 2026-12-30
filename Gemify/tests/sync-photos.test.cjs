@@ -1,4 +1,4 @@
-/* global __dirname */
+/* global __dirname, Buffer */
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -128,9 +128,12 @@ async function device(server, os = "ios") {
     "expo-file-system": { File, Directory, Paths: { document: "file:///docs" } },
     "@/utils/memoryPhotos": { blobToDataUri: async (blob) => dataUri(await blob.text()) },
   });
+  const health = load("src/sync/health.ts", {
+    "@/db": { getDatabase: async () => db }, "./localStore": localStore, "./tables": tables,
+  });
   const engine = load("src/sync/engine.ts", {
     "@/db": { getDatabase: async () => db }, "@/subscription/entitlements": { requirePremium: async () => {} },
-    "./config": config, "./events": { notifySyncApplied() {} }, "./localStore": localStore,
+    "./config": config, "./events": { notifySyncApplied() {}, notifySyncSettled() {} }, "./health": health, "./localStore": localStore,
     "./photos": photos, "./supabase": supabase, "./tables": tables,
   });
   const database = { getDatabase: async () => db };
@@ -151,6 +154,8 @@ async function device(server, os = "ios") {
     // The pause keeps consecutive edits on distinct millisecond timestamps.
     sync: async () => { const result = await engine.runSync(); await new Promise((done) => setTimeout(done, 5)); return result; },
     syncAfterChange: engine.runSyncAfterChange,
+    health,
+    exec: (sql) => sqlite.exec(sql),
     row: (table) => ({ ...sqlite.prepare(`SELECT * FROM ${table} ORDER BY id DESC LIMIT 1`).get() }),
     count: (sql) => Number(Object.values(sqlite.prepare(sql).get())[0]),
     shown: (table = "dreams") => read(sqlite.prepare(`SELECT photo_uri FROM ${table} ORDER BY id DESC LIMIT 1`).get()?.photo_uri),
@@ -292,4 +297,108 @@ test("another account's files are never touched", async () => {
   await a.sync();
   assert.deepEqual([...server.bucket].map(([key, content]) => [key.split("/")[0], content]), [["me", "one"], ["other", "two"]]);
   assert.equal(a.count("SELECT COUNT(*) FROM photo_deletions"), 0);
+});
+
+test("a row the database refuses is parked, reported and retried while the rest sync", async () => {
+  const { a, b } = await shared("ios", "ios");
+  b.exec(`CREATE TRIGGER refuse BEFORE INSERT ON dreams WHEN NEW.title = 'Bad'
+          BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+  await a.dreams.createDream({ title: "Bad" });
+  await a.dreams.createDream({ title: "Good" });
+  await a.sync();
+
+  assert.equal((await b.sync()).failed, 1);
+  assert.equal(b.count("SELECT COUNT(*) FROM dreams WHERE title = 'Good'"), 1);
+  assert.equal(b.count("SELECT COUNT(*) FROM dreams WHERE title = 'Bad'"), 0);
+  const problem = await b.health.getSyncProblem();
+  assert.equal(problem.kind, "rows");
+  assert.equal(problem.failedRows, 1);
+
+  // Later changes keep arriving while it is stuck.
+  await a.dreams.createDream({ title: "Later" });
+  await a.sync();
+  assert.equal((await b.sync()).failed, 1);
+  assert.equal(b.count("SELECT COUNT(*) FROM dreams WHERE title = 'Later'"), 1);
+
+  b.exec("DROP TRIGGER refuse");
+  await b.sync();
+  assert.equal(b.count("SELECT COUNT(*) FROM dreams WHERE title = 'Bad'"), 1);
+  assert.equal(b.count("SELECT COUNT(*) FROM sync_parked"), 0);
+  assert.equal(await b.health.getSyncProblem(), null);
+});
+
+test("a newer copy replaces the parked one, and a deletion clears it", async () => {
+  const { a, b } = await shared("ios", "ios");
+  b.exec(`CREATE TRIGGER refuse BEFORE INSERT ON dreams WHEN NEW.title LIKE 'Bad%'
+          BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+  const renamed = await a.dreams.createDream({ title: "Bad one" });
+  const removed = await a.dreams.createDream({ title: "Bad two" });
+  await a.sync();
+  assert.equal((await b.sync()).failed, 2);
+
+  await a.dreams.updateDream(renamed.id, { title: "Fixed" });
+  await a.dreams.deleteDream(removed.id);
+  await a.sync();
+  await b.sync();
+  assert.equal(b.count("SELECT COUNT(*) FROM dreams WHERE title = 'Fixed'"), 1);
+  assert.equal(b.count("SELECT COUNT(*) FROM dreams"), 2);
+  assert.equal(b.count("SELECT COUNT(*) FROM sync_parked"), 0);
+});
+
+test("a child that arrives before its parent appears once the parent does", async () => {
+  const { server, a, b } = await shared("ios", "ios");
+  const dream = await a.dreams.createDream({ title: "Late parent" });
+  await a.milestones.insertMilestone(dream.id, 0, { title: "Early child" });
+  await a.sync();
+  const [key, parent] = [...server.rows].find(([, row]) => row.data?.title === "Late parent");
+  server.rows.delete(key);
+
+  assert.equal((await b.sync()).orphaned, 1);
+  assert.equal(b.count("SELECT COUNT(*) FROM milestones WHERE title = 'Early child'"), 0);
+  // Waiting is normal, so it is not reported as a problem.
+  assert.equal(await b.health.getSyncProblem(), null);
+
+  server.rows.set(key, { ...parent, server_updated_at: new Date(++server.clock * 1000).toISOString() });
+  await b.sync();
+  assert.equal(b.count("SELECT COUNT(*) FROM milestones WHERE title = 'Early child'"), 1);
+  assert.equal(b.count("SELECT COUNT(*) FROM sync_parked"), 0);
+});
+
+test("repeated failures are reported with unsent changes until a sync works", async () => {
+  const { server, a, id } = await shared("ios", "ios");
+  const { from } = server.client;
+  // Supabase hands back plain objects, not Error instances.
+  server.client.from = () => { throw { message: "permission denied" }; };
+  await a.dreams.updateDream(id, { title: "Ocean" });
+  await assert.rejects(a.sync());
+  assert.equal(await a.health.getSyncProblem(), null);
+  await assert.rejects(a.sync());
+  const problem = await a.health.getSyncProblem();
+  assert.equal(problem.kind, "error");
+  assert.equal(problem.message, "permission denied");
+  assert.equal(problem.unsent, 1);
+
+  server.client.from = from;
+  await a.sync();
+  assert.equal(await a.health.getSyncProblem(), null);
+});
+
+test("being offline is reported only after a day", async () => {
+  const { server, a } = await shared("ios", "ios");
+  server.client.from = () => { throw new TypeError("Network request failed"); };
+  await assert.rejects(a.sync());
+  await assert.rejects(a.sync());
+  assert.equal(await a.health.getSyncProblem(), null);
+  const since = new Date(Date.now() - 25 * 60 * 60_000).toISOString();
+  a.exec(`UPDATE sync_state SET value = json_set(value, '$.since', '${since}') WHERE key = 'sync_failure'`);
+  assert.equal((await a.health.getSyncProblem()).kind, "offline");
+});
+
+test("a session that ends is reported, signing out on purpose is not", async () => {
+  const { a } = await shared("ios", "ios");
+  await a.health.recordMissingSession();
+  assert.equal((await a.health.getSyncProblem()).kind, "signed-out");
+  await a.health.forgetAccountInUse();
+  await a.health.recordMissingSession();
+  assert.equal(await a.health.getSyncProblem(), null);
 });

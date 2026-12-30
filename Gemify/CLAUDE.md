@@ -39,7 +39,8 @@ Sync is additive: without `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANO
 - **Server side** is one generic table, `sync_rows(user_id, table_name, uid, data jsonb, deleted, client_updated_at, server_updated_at)`, plus a private storage bucket — see `supabase/schema.sql`. It models nothing, so adding a column locally needs no server change. RLS scopes rows to `auth.uid()`; a BEFORE trigger enforces last-write-wins.
 - **The engine** (`src/sync/engine.ts`) pushes dirty rows and tombstones, pulls everything newer than the stored cursor, then downloads missing photo files. Foreign keys travel as the parent's `uid` (row ids are per-device); `applyPulledRows` writes with the triggers muted via the `sync_state` "applying" marker.
 - **Auth** is an emailed one-time code (`src/sync/auth.ts`), so there is no deep-link setup. UI lives in `src/app/cloud-sync.tsx`, reached from `MoreMenuSheet`.
-- `useAutoSync` (root layout) syncs on open, every 5 minutes while the app is up, and on backgrounding; screens pick up pulled changes through `useRefreshOnSync`, which every focus-refreshing hook calls. Home shows a sync button only while the device is not signed in — once it is, syncing is automatic and the screen lives in the ⋮ menu.
+- `useAutoSync` (root layout) syncs on open, every 5 minutes while the app is up, and on backgrounding; screens pick up pulled changes through `useRefreshOnSync`, which every focus-refreshing hook calls. Once signed in, syncing is automatic.
+- **Nothing pulled is dropped.** Each pulled row is applied in its own savepoint; one the database refuses, or whose parent is missing, waits in `sync_parked` and is retried on every sync. `src/sync/health.ts` remembers failing syncs across restarts, and `SyncProblemCard` (Home, sync screen) shows them: errors after two failures in a row, being offline after a day, an ended session at once.
 
 ### Routing and screens
 **File-based routing** via `expo-router`:

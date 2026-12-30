@@ -757,6 +757,25 @@ export const migrations: Migration[] = [
       }
     },
   },
+  {
+    // Pulled rows this device could not write yet: `error` holds the reason,
+    // or NULL while a row waits for its parent. Every sync tries them again.
+    // Clearing the cursor makes the next sync read the cloud from the start,
+    // which brings back rows that earlier versions skipped for good.
+    toVersion: 28,
+    up: async (db) => {
+      await db.execAsync(`
+        CREATE TABLE sync_parked (
+          table_name TEXT NOT NULL,
+          uid        TEXT NOT NULL,
+          payload    TEXT NOT NULL,
+          error      TEXT,
+          PRIMARY KEY (table_name, uid)
+        );
+        DELETE FROM sync_state WHERE key = 'last_pulled_at';
+      `);
+    },
+  },
 ];
 
 /** Global reference seeds: routine time blocks and the feeling-state catalog. */
