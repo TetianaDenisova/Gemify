@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { TimeBlockSettingsModal } from "@/components/TimeBlockSettingsModal";
 import { BlockIconArt } from "@/components/TimeBlockTabs";
 import {
   createHabit,
@@ -35,6 +36,7 @@ import {
   CheckIcon,
   ChevronIcon,
   Chip,
+  GearIcon,
   ListItem,
   MilestoneIcon,
   PlusIcon,
@@ -255,6 +257,7 @@ export default function CreateHabitScreen() {
   const [timeBlocks, setTimeBlocks] = useState<TimeBlockRecord[]>([
     ...DEFAULT_TIME_BLOCKS,
   ]);
+  const [blockSettingsOpen, setBlockSettingsOpen] = useState(false);
   const [dreams, setDreams] = useState<Dream[]>([]);
   const [selectedDreamId, setSelectedDreamId] = useState<number | null>(() => {
     const parsed = Number(dreamIdParam);
@@ -358,6 +361,23 @@ export default function CreateHabitScreen() {
       section: SECTION_BY_INPUT[input],
     })),
   ];
+
+  /** Blocks edited from this form: pick a new one, drop a removed one. */
+  async function handleTimeBlocksChanged(createdId?: number) {
+    try {
+      const blocks = await getTimeBlocks();
+      setTimeBlocks(blocks);
+      const created = blocks.find((block) => block.id === createdId);
+      setSelectedTime((current) => {
+        if (created) return created.key;
+        return blocks.some((block) => block.key === current)
+          ? current
+          : (blocks[0]?.key ?? null);
+      });
+    } catch (cause) {
+      console.error("Failed to reload the time blocks", cause);
+    }
+  }
 
   async function handleSave() {
     if (saving) return;
@@ -628,13 +648,30 @@ export default function CreateHabitScreen() {
           <View style={[styles.formRow, phone && styles.formRowPhone]}>
             <StepIconMedallion name="clock" />
             <View style={styles.formMain}>
-              <AppText
-                color={colors.primary}
-                style={styles.stepLabel}
-                variant="label"
-              >
-                5. Time of day
-              </AppText>
+              <View style={styles.stepLabelRow}>
+                <AppText
+                  color={colors.primary}
+                  style={styles.stepLabelText}
+                  variant="label"
+                >
+                  5. Time of day
+                </AppText>
+                <Pressable
+                  accessibilityLabel="Configure time blocks"
+                  accessibilityRole="button"
+                  hitSlop={spacing.sm}
+                  onPress={() => setBlockSettingsOpen(true)}
+                  style={({ pressed: isPressed }) => [
+                    styles.configureButton,
+                    isPressed && pressed,
+                  ]}
+                >
+                  <GearIcon color={colors.primary} size={16} />
+                  <AppText color={colors.primary} variant="caption">
+                    Tap to configure
+                  </AppText>
+                </Pressable>
+              </View>
               <DropdownField
                 accessibilityLabel="Choose a time of day"
                 onSelect={setSelectedTime}
@@ -804,6 +841,16 @@ export default function CreateHabitScreen() {
           visible={deleteConfirmOpen}
         />
 
+        {/* Opens over the form, so everything typed so far stays put. */}
+        {blockSettingsOpen ? (
+          <TimeBlockSettingsModal
+            doneLabel="Back to habit"
+            onChanged={(createdId) => { void handleTimeBlocksChanged(createdId); }}
+            onClose={() => setBlockSettingsOpen(false)}
+            visible
+          />
+        ) : null}
+
         {/* Milestone picker for the "Add as task" starter quest. */}
         <ActionMenuSheet
           eyebrow="Milestones"
@@ -898,6 +945,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 20,
   },
+  configureButton: {
+    alignItems: "center",
+    borderColor: colors.borderStrong,
+    borderRadius: radius.round,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.xs,
+    minHeight: 32,
+    paddingHorizontal: spacing.sm + 2,
+  },
   continueButton: {
     marginHorizontal: spacing.md,
     marginTop: spacing.lg,
@@ -976,6 +1033,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.round,
     borderWidth: 1,
     position: "absolute",
+  },
+  stepLabelRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  stepLabelText: {
+    flex: 1,
+    minWidth: 0,
   },
   stepLabel: {
     marginBottom: spacing.sm,

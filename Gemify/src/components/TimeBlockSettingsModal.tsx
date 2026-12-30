@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { BlockIconArt } from "@/components/TimeBlockTabs";
 import {
@@ -121,8 +121,10 @@ function BlockRow({
 }
 
 type TimeBlockSettingsModalProps = {
-  /** Fires after any block is added, edited, or removed. */
-  onChanged: () => void;
+  /** Adds a button under the list that closes the sheet ("Back to habit"). */
+  doneLabel?: string;
+  /** Fires after any block is added (with its id), edited, or removed. */
+  onChanged: (createdId?: number) => void;
   onClose: () => void;
   visible: boolean;
 };
@@ -132,6 +134,7 @@ type TimeBlockSettingsModalProps = {
  * "Before work", ...): rename, retime, re-icon, add, or remove them.
  */
 export function TimeBlockSettingsModal({
+  doneLabel,
   onChanged,
   onClose,
   visible,
@@ -205,8 +208,9 @@ export function TimeBlockSettingsModal({
     }
 
     try {
+      let createdId: number | undefined;
       if (editor.id === null) {
-        await createTimeBlock({ iconKey: editor.icon, label, startTime });
+        createdId = await createTimeBlock({ iconKey: editor.icon, label, startTime });
       } else {
         await updateTimeBlock(editor.id, {
           iconKey: editor.icon,
@@ -215,7 +219,7 @@ export function TimeBlockSettingsModal({
         });
       }
       await reload();
-      onChanged();
+      onChanged(createdId);
       setEditor(null);
     } catch (cause) {
       console.error("Failed to save the time block", cause);
@@ -223,7 +227,7 @@ export function TimeBlockSettingsModal({
   };
 
   return (
-    <AppModal onClose={onClose} variant="sheet" visible={visible}>
+    <AppModal keyboardAvoiding onClose={onClose} variant="sheet" visible={visible}>
       <AppText align="center" variant="titleSm">
         {editor
           ? editor.id === null
@@ -234,58 +238,60 @@ export function TimeBlockSettingsModal({
 
       {editor ? (
         <>
-          <AppInput
-            autoFocus
-            containerStyle={styles.editorField}
-            label="Name"
-            onChangeText={(label) => setEditor({ ...editor, label })}
-            placeholder="e.g. After lunch"
-            value={editor.label}
-          />
-          <AppInput
-            autoCapitalize="none"
-            containerStyle={styles.editorField}
-            label="Start time"
-            onChangeText={(time) => {
-              setError(null);
-              setEditor({ ...editor, time });
-            }}
-            placeholder="07:30 — empty for flexible"
-            value={editor.time}
-          />
-          {error ? (
-            <AppText color={colors.danger} style={styles.errorText} variant="caption">
-              {error}
+          <ScrollView keyboardShouldPersistTaps="handled" style={styles.scroll}>
+            <AppInput
+              autoFocus
+              containerStyle={styles.editorField}
+              label="Name"
+              onChangeText={(label) => setEditor({ ...editor, label })}
+              placeholder="e.g. After lunch"
+              value={editor.label}
+            />
+            <AppInput
+              autoCapitalize="none"
+              containerStyle={styles.editorField}
+              label="Start time"
+              onChangeText={(time) => {
+                setError(null);
+                setEditor({ ...editor, time });
+              }}
+              placeholder="07:30 — empty for flexible"
+              value={editor.time}
+            />
+            {error ? (
+              <AppText color={colors.danger} style={styles.errorText} variant="caption">
+                {error}
+              </AppText>
+            ) : null}
+            <AppText color={colors.primary} style={styles.iconLabel} variant="label">
+              Icon
             </AppText>
-          ) : null}
-          <AppText color={colors.primary} style={styles.iconLabel} variant="label">
-            Icon
-          </AppText>
-          <View style={styles.iconRow}>
-            {BLOCK_ICONS.map((icon) => {
-              const active = editor.icon === icon;
-              return (
-                <Pressable
-                  accessibilityLabel={BLOCK_ICON_LABELS[icon]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  key={icon}
-                  onPress={() => setEditor({ ...editor, icon })}
-                  style={({ pressed: isPressed }) => [
-                    styles.iconOption,
-                    active && styles.iconOptionActive,
-                    isPressed && pressed,
-                  ]}
-                >
-                  <BlockIconArt
-                    color={active ? colors.accentViolet : colors.textSecondary}
-                    icon={icon}
-                    size={22}
-                  />
-                </Pressable>
-              );
-            })}
-          </View>
+            <View style={styles.iconRow}>
+              {BLOCK_ICONS.map((icon) => {
+                const active = editor.icon === icon;
+                return (
+                  <Pressable
+                    accessibilityLabel={BLOCK_ICON_LABELS[icon]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    key={icon}
+                    onPress={() => setEditor({ ...editor, icon })}
+                    style={({ pressed: isPressed }) => [
+                      styles.iconOption,
+                      active && styles.iconOptionActive,
+                      isPressed && pressed,
+                    ]}
+                  >
+                    <BlockIconArt
+                      color={active ? colors.accentViolet : colors.textSecondary}
+                      icon={icon}
+                      size={22}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </ScrollView>
           <View style={styles.editorActions}>
             <AppButton
               density="compact"
@@ -318,7 +324,7 @@ export function TimeBlockSettingsModal({
               {error}
             </AppText>
           ) : null}
-          <View style={styles.blockList}>
+          <ScrollView style={[styles.scroll, styles.blockList]}>
             {blocks.map((block, index) => (
               <View key={block.id}>
                 <BlockRow
@@ -332,7 +338,7 @@ export function TimeBlockSettingsModal({
                 ) : null}
               </View>
             ))}
-          </View>
+          </ScrollView>
           <Pressable
             accessibilityLabel="Add time block"
             accessibilityRole="button"
@@ -347,6 +353,9 @@ export function TimeBlockSettingsModal({
               Add time block
             </AppText>
           </Pressable>
+          {doneLabel ? (
+            <AppButton label={doneLabel} onPress={onClose} style={styles.doneButton} />
+          ) : null}
         </>
       )}
     </AppModal>
@@ -394,6 +403,9 @@ const styles = StyleSheet.create({
     minHeight: 62,
     paddingHorizontal: spacing.md,
   },
+  doneButton: {
+    marginTop: spacing.md,
+  },
   editorActions: {
     flexDirection: "row",
     gap: spacing.md,
@@ -440,6 +452,11 @@ const styles = StyleSheet.create({
   },
   removeButtonDisabled: {
     opacity: 0.3,
+  },
+  /** As tall as its content, shorter when the screen runs out. */
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 1,
   },
   rowDivider: {
     backgroundColor: colors.divider,

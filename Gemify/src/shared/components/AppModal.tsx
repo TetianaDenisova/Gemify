@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,6 +10,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 import { colors } from "@/theme/colors";
@@ -19,6 +22,12 @@ export type AppModalProps = {
   contentContainerStyle?: StyleProp<ViewStyle>;
   /** Tap on the scrim closes the modal. Default true. */
   dismissOnBackdrop?: boolean;
+  /**
+   * For sheets with text fields: lifts the sheet over the keyboard and keeps
+   * it clear of the notch and home indicator. The sheet may get short, so its
+   * content should scroll.
+   */
+  keyboardAvoiding?: boolean;
   /** Overrides the default max panel width (480 center / 760 sheet). */
   maxWidth?: number;
   onClose: () => void;
@@ -40,6 +49,7 @@ export function AppModal({
   children,
   contentContainerStyle,
   dismissOnBackdrop = true,
+  keyboardAvoiding = false,
   maxWidth,
   onClose,
   panelStyle,
@@ -48,6 +58,7 @@ export function AppModal({
   visible,
 }: AppModalProps) {
   const { phone } = useLayoutSize();
+  const insets = useSafeAreaInsets();
   const isSheet = variant === "sheet";
 
   return (
@@ -59,7 +70,11 @@ export function AppModal({
       transparent
       visible={visible}
     >
-      <View style={[styles.root, isSheet && styles.rootSheet]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        enabled={keyboardAvoiding}
+        style={[styles.root, isSheet && styles.rootSheet]}
+      >
         <Pressable
           accessibilityLabel="Close"
           disabled={!dismissOnBackdrop}
@@ -71,6 +86,14 @@ export function AppModal({
             style={[
               styles.sheet,
               phone && styles.sheetPhone,
+              keyboardAvoiding && {
+                flexShrink: 1,
+                marginTop: insets.top,
+                paddingBottom: Math.max(
+                  insets.bottom,
+                  phone ? spacing.md : spacing.lg,
+                ),
+              },
               maxWidth != null && { maxWidth },
               panelStyle,
             ]}
@@ -103,7 +126,7 @@ export function AppModal({
             </View>
           </ScrollView>
         )}
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

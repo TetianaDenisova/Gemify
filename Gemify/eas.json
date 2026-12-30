@@ -35,5 +35,12 @@
         "APP_VARIANT": "demo"
       }
     }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6854199602"
+      }
+    }
   }
 }
