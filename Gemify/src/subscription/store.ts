@@ -59,6 +59,11 @@ async function refreshStatus() {
   }
 }
 
+async function loadPrice() {
+  try { update({ price: await billing.readBillingPrice() }); }
+  catch (error) { update({ error: describe(error) }); }
+}
+
 export function initializeSubscription(): Promise<void> {
   if (NO_BILLING || Platform.OS !== "ios") return Promise.resolve();
   if (!initialization) {
@@ -71,9 +76,9 @@ export function initializeSubscription(): Promise<void> {
         onError: (error, cancelled) => update({ busy: false, error: cancelled ? null : describe(error) }),
       });
       await refreshStatus();
-      // A missing product must not hide an already-owned entitlement.
-      try { update({ price: await billing.readBillingPrice() }); }
-      catch (error) { update({ error: describe(error) }); }
+      // Only the paywall needs the price, so nothing that checks the plan
+      // waits for it. A missing product must not hide an owned entitlement.
+      void loadPrice();
     })().catch((error: unknown) => {
       initialization = null;
       update({ ready: true, error: describe(error) });
@@ -116,6 +121,7 @@ export async function upgradeSubscription() {
   update({ busy: true, error: null });
   try {
     await initializeSubscription();
+    if (!state.price) await loadPrice();
     if (!state.price) throw new Error("The Premium subscription is unavailable. Please try again later.");
     await billing.purchasePremium();
     update({ busy: false });

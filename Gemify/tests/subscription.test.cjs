@@ -59,7 +59,7 @@ function fixture({ testMode = false, platform = "ios" } = {}) {
     "./billing": billing,
     "./config": config,
   }, { setTimeout: (action) => { timers.push(action); return timers.length; }, clearTimeout() {} });
-  const entitlements = load("src/subscription/entitlements.ts", { "./store": store });
+  const entitlements = load("src/subscription/entitlements.ts", { "./store": store }, { setTimeout, clearTimeout });
   return {
     store, entitlements, counters, timers,
     setStatus: (next) => { status = next; },
@@ -242,6 +242,19 @@ function repositories(testMode) {
   return { ...f, database, dreams, habits, quests };
 }
 
+test("an App Store that never answers ends in a message, and the first record never waits", async () => {
+  class SilentStore {
+    getSubscriptionState() { return { ready: false, premium: false }; }
+    initializeSubscription() { return new Promise(() => {}); }
+  }
+  const store = new SilentStore();
+  const entitlements = load("src/subscription/entitlements.ts", { "./store": store }, {
+    setTimeout: (action) => setTimeout(action, 0), clearTimeout,
+  });
+  await entitlements.requireCreationAllowance("dream", 0);
+  await assert.rejects(entitlements.requireCreationAllowance("dream", 1), /Could not reach the App Store/);
+});
+
 test("SQLite Basic limit rejects concurrent dream creation without inserting a second record", async () => {
   const f = repositories(false);
   try {
@@ -261,9 +274,11 @@ test("SQLite test Premium allows multiple records; Basic downgrade preserves and
     await f.habits.createHabit({ title: "One", dreamId: first.id });
     await f.habits.createHabit({ title: "Two", dreamId: first.id });
     f.store.setTestPremium(false);
-    await assert.rejects(f.habits.createHabit({ title: "Three", dreamId: first.id }), /Basic includes 1 active habit/);
+    // Saving a habit never checks the plan: the Habits screen locks its add button.
+    await f.habits.createHabit({ title: "Three", dreamId: first.id });
+    await assert.rejects(f.dreams.createDream({ title: "Third" }), /Basic includes 1 active dream/);
     assert.equal((await f.dreams.getDreams()).length, 2);
-    assert.equal((await f.habits.getHabits()).length, 2);
+    assert.equal((await f.habits.getHabits()).length, 3);
     await f.habits.updateHabit(1, { isCompleted: true });
     await assert.rejects(f.habits.updateHabit(1, { isCompleted: false }), /Basic includes 1 active habit/);
     assert.equal((await f.habits.getHabitById(1)).isCompleted, true);

@@ -8,7 +8,7 @@ import {
 } from "react-native";
 
 import { colors } from "@/theme/colors";
-import { layout, pressed, radius, shadows, spacing, withOpacity } from "@/theme/theme";
+import { fontSizes, layout, pressed, radius, shadows, spacing, withOpacity } from "@/theme/theme";
 
 import { AppText } from "./AppText";
 
@@ -21,6 +21,11 @@ export type ChipVariant = "pill" | "compact";
 
 export type ChipProps = {
   accessibilityLabel?: string;
+  /**
+   * For pills in a fixed-width cell: a smaller label that stays on one line
+   * and shrinks to fit rather than spilling out of the chip.
+   */
+  fitLabel?: boolean;
   icon?: ReactNode;
   label: string;
   onPress: () => void;
@@ -35,6 +40,7 @@ export type ChipProps = {
  */
 export function Chip({
   accessibilityLabel,
+  fitLabel = false,
   icon,
   label,
   onPress,
@@ -53,6 +59,7 @@ export function Chip({
       style={({ pressed: isPressed }) => [
         styles.chip,
         compact && styles.compact,
+        fitLabel && styles.fit,
         selected && (compact ? styles.compactSelected : styles.selected),
         isPressed && pressed,
         style,
@@ -61,7 +68,10 @@ export function Chip({
       {icon ? <View>{icon}</View> : null}
       <AppText
         color={selected ? colors.primary : colors.textSecondary}
-        numberOfLines={compact ? 1 : undefined}
+        adjustsFontSizeToFit={fitLabel}
+        minimumFontScale={fitLabel ? 0.7 : undefined}
+        numberOfLines={compact || fitLabel ? 1 : undefined}
+        style={fitLabel && styles.fitLabel}
         variant={compact ? "labelStrong" : "pill"}
       >
         {label}
@@ -90,6 +100,13 @@ const styles = StyleSheet.create({
   compactSelected: {
     backgroundColor: withOpacity(colors.primary, 0.14),
     borderColor: colors.primary,
+  },
+  fit: {
+    gap: spacing.xs,
+  },
+  fitLabel: {
+    flexShrink: 1,
+    fontSize: fontSizes.md,
   },
   selected: {
     borderColor: colors.primary,

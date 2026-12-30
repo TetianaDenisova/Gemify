@@ -140,7 +140,7 @@ async function device(server, os = "ios") {
   const read = (uri) => (uri ? (os === "web" ? Buffer.from(uri.split(",")[1], "base64").toString() : files.get(uri)) : null);
   return {
     dreams: load("src/db/dreamsRepository.ts", {
-      "./database": database, "@/subscription/entitlements": { requireCreationAllowance: async () => {} },
+      "./database": database, "@/subscription/entitlements": { requireCreationAllowance: async () => {}, waitForPlan: async () => {} },
       "@/subscription/store": { getSubscriptionState: () => ({ premium: true }), initializeSubscription: async () => {} },
     }),
     milestones: load("src/db/milestonesRepository.ts", { "./database": database }),

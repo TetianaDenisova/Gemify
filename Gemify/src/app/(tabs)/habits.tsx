@@ -11,11 +11,12 @@ import {
   type Dream, type Habit as DbHabit, type HabitDetailSection,
 } from "@/db";
 import { useHabitWeek } from "@/hooks/useHabitWeek";
+import { useSubscription } from "@/hooks/useSubscription";
 import { PremiumRequiredError } from "@/subscription/entitlements";
 import { useLayoutSize } from "@/hooks/useLayoutSize";
 import {
   AppButton, AppModal, ActionMenuSheet, ConfirmDialog, AppText, CheckIcon, DreamIcon,
-  HistoryIcon, IconButton, PencilIcon, PlusIcon, RepeatIcon,
+  HistoryIcon, IconButton, LockIcon, PencilIcon, PlusIcon, RepeatIcon,
   ScreenScaffold, SparkIcon, TabScreenHeader, TrashIcon,
 } from "@/shared/components";
 import { colors } from "@/theme/colors";
@@ -40,6 +41,10 @@ export default function HabitsScreen() {
   const [completedHabits, setCompletedHabits] = useState<{ habit: DbHabit; doneCount: number }[]>([]);
   const [dreams, setDreams] = useState<Dream[]>([]);
   const { habits: habitViews, loading, error, refresh, setCompletion, weekDates } = useHabitWeek();
+  const subscription = useSubscription();
+  // The only gate on adding a habit: saving one never checks the plan. While
+  // the App Store has not answered yet the button stays open.
+  const addHabitLocked = subscription.ready && !subscription.premium && habitViews.length > 0;
   const activeDayIndex = (new Date().getDay() + 6) % 7;
 
   const refreshCompleted = useCallback(() => {
@@ -153,9 +158,10 @@ export default function HabitsScreen() {
           onPress: () => setCompletedOpen(true),
         }}
         rightAction={{
-          accessibilityLabel: "Add habit",
-          icon: <PlusIcon size={20} />,
-          onPress: () => router.push("/create-habit"),
+          accessibilityLabel: addHabitLocked ? "Add habit, Premium required" : "Add habit",
+          disabled: loading,
+          icon: addHabitLocked ? <LockIcon size={20} /> : <PlusIcon size={20} />,
+          onPress: () => router.push(addHabitLocked ? "/account-subscription" : "/create-habit"),
         }}
       />
 

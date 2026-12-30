@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FEELING_STATES } from "@/data/feelingStates";
 import { createDream } from "@/db";
-import { PremiumRequiredError } from "@/subscription/entitlements";
+import { PremiumRequiredError, SubscriptionUnavailableError } from "@/subscription/entitlements";
 import { requestSync } from "@/sync/events";
 import { persistMemoryPhoto } from "@/utils/memoryPhotos";
 import { AppInput, AppText, Chip, ScreenScaffold } from "@/shared/components";
@@ -79,7 +79,11 @@ export function FeelingStep({
         return;
       }
       console.error("Failed to save the dream", error);
-      setSaveError("Something went wrong while saving. Please try again.");
+      setSaveError(
+        error instanceof SubscriptionUnavailableError
+          ? error.message
+          : "Something went wrong while saving. Please try again.",
+      );
       setSaving(false);
     }
   };
@@ -184,6 +188,7 @@ export function FeelingStep({
               style={styles.chipCell}
             >
               <Chip
+                fitLabel={phone}
                 icon={
                   <AppText
                     color={isSelected ? colors.primaryBright : colors.primary}
@@ -213,6 +218,7 @@ export function FeelingStep({
           {selected.map((item) => (
             <Chip
               accessibilityLabel={`Remove ${item}`}
+              fitLabel={phone}
               key={item}
               label={`${item} ×`}
               onPress={() => toggleState(item)}
@@ -356,6 +362,7 @@ const styles = StyleSheet.create({
   },
   selectedPill: {
     flex: 1,
+    paddingHorizontal: spacing.xs,
     maxWidth: 150,
   },
   selectedRow: {

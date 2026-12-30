@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from "expo-sqlite";
-import { PremiumRequiredError, requireCreationAllowance } from "@/subscription/entitlements";
-import { getSubscriptionState, initializeSubscription } from "@/subscription/store";
+import { PremiumRequiredError, requireCreationAllowance, waitForPlan } from "@/subscription/entitlements";
+import { getSubscriptionState } from "@/subscription/store";
 
 import { getDatabase } from "./database";
 import type { Dream, DreamPatch, FeelingState, NewDream } from "./types";
@@ -56,7 +56,8 @@ export async function createDream(input: NewDream): Promise<Dream> {
   }
 
   const db = await getDatabase();
-  await initializeSubscription();
+  // The first dream is free on every plan: only a second one needs the plan.
+  if ((await getDreams()).length > 0) await waitForPlan();
   let dreamId = 0;
 
   await db.withTransactionAsync(async () => {
