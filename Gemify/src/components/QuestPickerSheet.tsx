@@ -258,7 +258,7 @@ export function QuestPickerSheet({
           >
             {addedCount === 1 ? "1 quest added" : `${addedCount} quests added`}
           </AppText>
-          <AppButton density="compact" label="Done" onPress={onClose} />
+          <AppButton density="compact" label="Done" onPress={onClose} style={styles.doneButton} />
         </View>
       ) : null}
     </AppModal>
@@ -295,6 +295,10 @@ const styles = StyleSheet.create({
   },
   empty: {
     marginVertical: spacing.lg,
+  },
+  /** A set width: sized to its label, iOS stretches it over the count. */
+  doneButton: {
+    width: 120,
   },
   footer: {
     alignItems: "center",

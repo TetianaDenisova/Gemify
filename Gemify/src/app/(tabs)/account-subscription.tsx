@@ -448,7 +448,8 @@ const styles = StyleSheet.create({
   archiveList: { gap: spacing.sm, marginTop: spacing.sm },
   archiveDream: { minHeight: 72, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   archiveDreamTitle: { flex: 1, minWidth: 0, color: colors.textPrimary, fontFamily: fonts.serif, fontSize: 18, lineHeight: 24 },
-  archiveRestore: { flexShrink: 0, minHeight: 48, minWidth: 106, borderColor: colors.borderStrong, borderRadius: radius.round, backgroundColor: colors.surfaceDeep },
+  // A set width: sized to its label, iOS stretches the button over the dream's title.
+  archiveRestore: { flexGrow: 0, flexShrink: 0, minHeight: 48, width: 148, borderColor: colors.borderStrong, borderRadius: radius.round, backgroundColor: colors.surfaceDeep },
   archiveRestoreLabel: { fontSize: 15, lineHeight: 20 },
   preferenceRow: {
     alignItems: "center",

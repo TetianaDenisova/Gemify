@@ -264,6 +264,7 @@ export function JourneyFogCard({
                 density="compact"
                 label="Tick a habit"
                 onPress={onOpenHabits}
+                style={styles.secondaryAction}
                 textStyle={styles.ghostLabel}
                 variant="ghost"
               />
@@ -363,6 +364,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.round,
     flex: 1,
     minHeight: controls.button.pill.height,
+  },
+  /** A set width: sized to its label, iOS stretches it over the main button. */
+  secondaryAction: {
+    width: 124,
   },
   actionLabel: {
     fontSize: fontSizes.lg,
