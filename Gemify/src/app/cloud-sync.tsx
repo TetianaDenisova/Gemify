@@ -18,7 +18,9 @@ import {
 import {
   confirmSignInCode,
   requestSignInCode,
+  signInWithPassword,
   signOut,
+  usesPassword,
   type SyncResult,
 } from "@/sync";
 import { useLayoutSize } from "@/hooks/useLayoutSize";
@@ -59,6 +61,7 @@ export default function CloudSyncScreen() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
+  const [password, setPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -87,6 +90,13 @@ export default function CloudSyncScreen() {
       await confirmSignInCode(email, code);
       setCode("");
       setCodeSent(false);
+      await sync.sync();
+    });
+
+  const handlePasswordSignIn = () =>
+    runAuthStep(async () => {
+      await signInWithPassword(email, password);
+      setPassword("");
       await sync.sync();
     });
 
@@ -148,7 +158,25 @@ export default function CloudSyncScreen() {
               value={email}
             />
 
-            {codeSent ? (
+            {usesPassword(email) ? (
+              <>
+                <AppInput
+                  autoCapitalize="none"
+                  autoComplete="current-password"
+                  autoCorrect={false}
+                  editable={!authBusy}
+                  label="Password"
+                  onChangeText={setPassword}
+                  secureTextEntry
+                  value={password}
+                />
+                <AppButton
+                  disabled={authBusy || password.length === 0}
+                  label={authBusy ? "Signing in…" : "Sign in"}
+                  onPress={handlePasswordSignIn}
+                />
+              </>
+            ) : codeSent ? (
               <>
                 <AppInput
                   autoComplete="one-time-code"

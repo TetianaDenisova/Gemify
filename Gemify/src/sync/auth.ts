@@ -12,6 +12,34 @@ import { getSupabase } from "./supabase";
  * `{{ .Token }}` for the code to be there at all (see supabase/schema.sql).
  */
 
+/**
+ * The App Store reviewer's account. Apple cannot open the inbox a code is sent
+ * to, so this one address signs in with a password instead; its password lives
+ * only in Supabase and in the App Store Connect review notes.
+ */
+const REVIEW_EMAIL = (process.env.EXPO_PUBLIC_REVIEW_EMAIL || "")
+  .trim()
+  .toLowerCase();
+
+export function usesPassword(email: string): boolean {
+  return REVIEW_EMAIL !== "" && email.trim().toLowerCase() === REVIEW_EMAIL;
+}
+
+/** Password sign-in, for the reviewer's address only. */
+export async function signInWithPassword(
+  email: string,
+  password: string,
+): Promise<void> {
+  if (!usesPassword(email)) {
+    throw new Error("This email signs in with a code.");
+  }
+  const { error } = await getSupabase().auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+  if (error) throw error;
+}
+
 /** Emails a six-digit code, creating the account on first use. */
 export async function requestSignInCode(email: string): Promise<void> {
   const { error } = await getSupabase().auth.signInWithOtp({
