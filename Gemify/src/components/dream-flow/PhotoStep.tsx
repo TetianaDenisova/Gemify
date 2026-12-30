@@ -1,6 +1,7 @@
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
 
 import { useLayoutSize } from "@/hooks/useLayoutSize";
@@ -88,7 +89,11 @@ export function PhotoStep({
   onSkip: () => void;
   photoUri: string | null;
 }) {
+  const insets = useSafeAreaInsets();
   const { phone } = useLayoutSize();
+  // The step scrolls under a transparent header, so it clears the notch too.
+  const paddingTop =
+    insets.top + (phone ? layout.headerHeightPhone : layout.headerHeight);
 
   const pickPhoto = async (source: "camera" | "library") => {
     try {
@@ -119,9 +124,8 @@ export function PhotoStep({
 
   return (
     <ScreenScaffold
-      contentStyle={[styles.content, phone && styles.contentPhone]}
+      contentStyle={[styles.content, { paddingTop }]}
       style={styles.screen}
-      topInset
     >
       <StepRow row={0} style={styles.row}>
         <DreamNameLabel name={name} />
@@ -168,18 +172,22 @@ export function PhotoStep({
 
       <StepRow row={2} style={styles.sourceRow}>
         <AppButton
+          accessibilityLabel="Choose from gallery"
+          density={phone ? "compact" : "default"}
           icon={<GalleryGlyph />}
           iconPosition="before"
-          label="Choose from gallery"
+          label={phone ? "Gallery" : "Choose from gallery"}
           onPress={() => pickPhoto("library")}
           style={[styles.sourceButton, phone && styles.sourceButtonPhone]}
           variant="secondary"
         />
         {Platform.OS !== "web" ? (
           <AppButton
+            accessibilityLabel="Take a photo"
+            density={phone ? "compact" : "default"}
             icon={<CameraGlyph />}
             iconPosition="before"
-            label="Take a photo"
+            label={phone ? "Camera" : "Take a photo"}
             onPress={() => pickPhoto("camera")}
             style={[styles.sourceButton, phone && styles.sourceButtonPhone]}
             variant="secondary"
@@ -219,11 +227,6 @@ export function PhotoStep({
 const styles = StyleSheet.create({
   content: {
     alignItems: "center",
-    paddingTop: layout.headerHeight,
-  },
-  /** Tracks the shorter phone header so the title keeps the same gap. */
-  contentPhone: {
-    paddingTop: layout.headerHeightPhone,
   },
   continueButton: {
     alignSelf: "stretch",
