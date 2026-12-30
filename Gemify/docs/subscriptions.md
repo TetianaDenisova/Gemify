@@ -2,7 +2,7 @@
 
 Gemify uses Apple in-app purchases through `expo-iap` (StoreKit 2). Stripe is
 not used. The monthly subscription product defaults to
-`com.gemify.app.premium.monthly`; set `EXPO_PUBLIC_APPLE_PREMIUM_PRODUCT_ID`
+`com.gemifyjourney.app.premium.monthly`; set `EXPO_PUBLIC_APPLE_PREMIUM_PRODUCT_ID`
 to use another product ID. The UI reads the localized price from Apple, falling
 back to `PREMIUM_MONTHLY_PRICE` in `src/subscription/config.ts` (`$8.99/month`)
 when a store price is unavailable. This display fallback does not set the Apple
@@ -46,7 +46,7 @@ profile explicitly sets it to `false`.
 ## Apple setup
 
 1. Create an auto-renewable monthly Premium subscription in App Store Connect
-   for the `com.gemify.app` app, with the product ID above. Complete its metadata,
+   for the `com.gemifyjourney.app` app, with the product ID above. Complete its metadata,
    pricing, agreements and banking setup.
 2. Set `EXPO_PUBLIC_PRIVACY_URL` and `EXPO_PUBLIC_TERMS_URL` to your public legal
    pages, and configure Supabase as described in `.env.example` and

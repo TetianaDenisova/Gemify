@@ -11,7 +11,7 @@ export const PREMIUM_TEST_MODE =
 export const PREMIUM_FOR_ALL = Platform.OS !== "ios" && !PREMIUM_TEST_MODE;
 
 export const PREMIUM_PRODUCT_ID =
-  process.env.EXPO_PUBLIC_APPLE_PREMIUM_PRODUCT_ID || "com.gemify.app.premium.monthly";
+  process.env.EXPO_PUBLIC_APPLE_PREMIUM_PRODUCT_ID || "com.gemifyjourney.app.premium.monthly";
 
 export const PREMIUM_MONTHLY_PRICE = "$8.99";
 

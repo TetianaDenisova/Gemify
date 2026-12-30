@@ -45,7 +45,8 @@
         "expo-image-picker",
         {
           "photosPermission": "Gemify uses your photos to attach memories to your journey.",
-          "cameraPermission": "Gemify uses the camera to capture memories of your journey."
+          "cameraPermission": "Gemify uses the camera to capture memories of your journey.",
+          "microphonePermission": false
         }
       ]
     ],

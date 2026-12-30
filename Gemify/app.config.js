@@ -12,6 +12,7 @@ module.exports = ({ config }) => ({
   },
   ios: {
     ...config.ios,
-    bundleIdentifier: IS_DEMO ? 'com.gemify.demo' : 'com.gemify.app',
+    // com.gemify.app was already taken on Apple's side; Android keeps it so installs update.
+    bundleIdentifier: IS_DEMO ? 'com.gemify.demo' : 'com.gemifyjourney.app',
   },
 });
