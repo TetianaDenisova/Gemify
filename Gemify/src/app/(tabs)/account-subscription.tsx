@@ -237,13 +237,11 @@ export default function AccountSubscriptionScreen() {
             <LinearGradient colors={["rgba(2, 5, 12, 0.18)", "rgba(2, 5, 12, 0.88)"]}
               start={{ x: 1, y: 0 }} end={{ x: 0, y: 0 }} style={StyleSheet.absoluteFill} />
             <View style={styles.premiumContent}>
-              <View style={styles.planHeading}>
-                <AppText style={[styles.premiumName, styles.planTitle]} numberOfLines={1}
-                  adjustsFontSizeToFit minimumFontScale={0.75}>Premium</AppText>
+              <View style={[styles.planHeading, styles.premiumHeading]}>
+                <AppText style={styles.premiumName} numberOfLines={1}>Premium</AppText>
                 <View style={styles.premiumMeta}>
                   <View style={styles.premiumPriceRow}>
-                    <AppText style={styles.premiumPriceAmount} numberOfLines={1}
-                      adjustsFontSizeToFit minimumFontScale={0.75}>{premiumAmount}</AppText>
+                    <AppText style={styles.premiumPriceAmount}>{premiumAmount}</AppText>
                     {!included && <AppText style={styles.premiumPriceCadence}>/month</AppText>}
                   </View>
                   {subscription.premium ? (
@@ -481,9 +479,11 @@ const styles = StyleSheet.create({
   currentBadge: { flexShrink: 1, paddingHorizontal: 11, paddingVertical: 5, borderWidth: 1, borderColor: colors.border, borderRadius: radius.round, backgroundColor: "rgba(245, 184, 75, 0.09)" },
   currentBadgeLabel: { color: colors.primaryBright, fontSize: 11, lineHeight: 15, fontWeight: "700", textTransform: "uppercase" },
   premiumSubtitle: { marginTop: 4, color: "#F1E8D5", fontSize: 16, lineHeight: 23 },
-  premiumMeta: { flexShrink: 1, alignItems: "flex-end", gap: 6 },
-  premiumPriceRow: { flexDirection: "row", alignItems: "baseline", gap: 4 },
-  premiumPriceAmount: { fontFamily: fonts.serif, fontSize: 32, lineHeight: 38, color: colors.primaryBright },
+  // The price never shrinks: a long one drops below the title instead.
+  premiumHeading: { flexWrap: "wrap" },
+  premiumMeta: { alignItems: "flex-end", gap: 6, marginLeft: "auto", maxWidth: "100%" },
+  premiumPriceRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "flex-end", gap: 4 },
+  premiumPriceAmount: { fontFamily: fonts.serif, fontSize: 28, lineHeight: 34, color: colors.primaryBright },
   premiumPriceCadence: { color: "#D8CDB4", fontSize: 14, lineHeight: 20 },
   renewal: { marginTop: 4 },
   freeFeatures: { gap: 10, marginTop: spacing.md },

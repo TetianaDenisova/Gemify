@@ -90,10 +90,12 @@ export function PhotoStep({
   photoUri: string | null;
 }) {
   const insets = useSafeAreaInsets();
-  const { phone } = useLayoutSize();
+  const { height, phone, short, width } = useLayoutSize();
   // The step scrolls under a transparent header, so it clears the notch too.
   const paddingTop =
     insets.top + (phone ? layout.headerHeightPhone : layout.headerHeight);
+  // Same bottom gap as OnboardingStep, so Continue holds its place between steps.
+  const paddingBottom = short || width > height ? spacing.md : spacing.lg;
 
   const pickPhoto = async (source: "camera" | "library") => {
     try {
@@ -124,7 +126,7 @@ export function PhotoStep({
 
   return (
     <ScreenScaffold
-      contentStyle={[styles.content, { paddingTop }]}
+      contentStyle={[styles.content, { paddingBottom, paddingTop }]}
       style={styles.screen}
     >
       <StepRow row={0} style={styles.row}>
@@ -205,7 +207,7 @@ export function PhotoStep({
         </StepRow>
       )}
 
-      <StepRow row={3}>
+      <StepRow row={3} style={styles.bottomRow}>
         <AppButton label="Skip for now" onPress={onSkip} variant="ghost" />
       </StepRow>
 
@@ -225,8 +227,13 @@ export function PhotoStep({
 }
 
 const styles = StyleSheet.create({
+  /** Pushes Skip and Continue to the bottom; collapses when the step scrolls. */
+  bottomRow: {
+    marginTop: "auto",
+  },
   content: {
     alignItems: "center",
+    flexGrow: 1,
   },
   continueButton: {
     alignSelf: "stretch",

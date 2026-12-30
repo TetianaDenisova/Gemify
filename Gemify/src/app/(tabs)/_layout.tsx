@@ -150,6 +150,8 @@ export default function TabLayout() {
           phone && styles.tabBarItemPhone,
         ],
         tabBarLabelStyle: styles.tabBarLabel,
+        // Six labels share the width; iOS shows a large one on long press instead.
+        tabBarAllowFontScaling: false,
       }}
     >
       <Tabs.Screen
@@ -166,6 +168,14 @@ export default function TabLayout() {
       />
       <Tabs.Screen
         name="my-day"
+        // The tab opens on the day, even if the week was showing when it was left.
+        listeners={({ navigation }) => ({
+          tabPress: (event) => {
+            if (navigation.isFocused()) return;
+            event.preventDefault();
+            navigation.navigate("my-day", { mode: "day" });
+          },
+        })}
         options={{
           headerShown: false,
           tabBarAccessibilityLabel: "Plan",
@@ -281,7 +291,10 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     letterSpacing: 0,
     marginTop: 0,
-    minWidth: 50,
+    // Reclaims the item's own side padding so "Memories" fits on a phone.
+    alignSelf: "center",
+    marginHorizontal: -5,
+    textAlign: "center",
   },
 
   rewardBadge: {
